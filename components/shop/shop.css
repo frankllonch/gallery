@@ -1,0 +1,49 @@
+.shop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.9rem;
+  margin: 0 0 0.9rem;
+}
+
+.shop-price {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.shop-note {
+  color: var(--gal-ink-soft, #777);
+  font-size: 0.85rem;
+}
+
+.shop-buy {
+  border: 1px solid currentColor;
+  padding: 0.3rem 1.1rem;
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 0.2s, color 0.2s;
+}
+/* Inverted on hover. The sheet colour is a variable so a dark gallery can set it. */
+.shop-buy:hover,
+.shop-buy:focus-visible {
+  background: var(--gal-ink, #000);
+  color: var(--gal-sheet, #fff);
+  opacity: 1;
+}
+
+/* Sold: the red dot galleries put beside a sold work. */
+.shop-dot {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: #d40000;
+  pointer-events: none;
+}
+.shop-dot-inline {
+  position: static;
+  display: inline-block;
+  margin-right: 0.15rem;
+}

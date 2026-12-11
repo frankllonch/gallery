@@ -44,6 +44,22 @@ export interface Artwork {
   readonly cover: Media;
   /** Every file in order, the cover included, for the lightbox. */
   readonly media: readonly Media[];
+  /** The shop: present only on works frank has put up for sale (an original). */
+  readonly sale?: Sale;
+}
+
+/**
+ * An original for sale. Payment is a Stripe Payment Link — Stripe's hosted
+ * checkout collects the card, the Spanish shipping address and the shipping
+ * fee, so the site never touches money and needs no cart or backend.
+ */
+export interface Sale {
+  /** Whole euros, as typed in the JSON. */
+  readonly price: number;
+  /** The Stripe Payment Link (https://buy.stripe.com/…). Absent: shown as for sale, but "ask" instead of a Buy button. */
+  readonly buy?: string;
+  /** Set by hand in the JSON. /api/sold also reports links Stripe has closed after their one sale. */
+  readonly sold: boolean;
 }
 
 interface Entry {
@@ -55,6 +71,9 @@ interface Entry {
   size?: unknown;
   year?: unknown;
   type?: unknown;
+  price?: unknown;
+  buy?: unknown;
+  sold?: unknown;
 }
 
 const ROOT = process.cwd();
@@ -210,6 +229,26 @@ async function videoMedia(name: string, label: string): Promise<Media> {
   return { kind: "video", src: publicUrl(name), ...dims };
 }
 
+/* --------------------------------------------------------------- shop */
+
+/** Only Stripe's own checkout domain: a typo'd or pasted-wrong link should fail the build log, not a buyer. */
+const isPaymentLink = (url: string) => /^https:\/\/buy\.stripe\.com\/[\w-]+$/.test(url);
+
+function saleOf(entry: Entry, label: string): Sale | undefined {
+  const price = typeof entry.price === "number" ? entry.price : Number.parseFloat(str(entry.price));
+  if (entry.price === undefined || entry.price === "" || entry.price === null) return undefined;
+  if (!Number.isFinite(price) || price <= 0) {
+    console.warn(`[artwork] ${label}: price "${String(entry.price)}" is not a number of euros — not shown for sale`);
+    return undefined;
+  }
+  let buy: string | undefined = str(entry.buy) || undefined;
+  if (buy && !isPaymentLink(buy)) {
+    console.warn(`[artwork] ${label}: "${buy}" is not a Stripe Payment Link (https://buy.stripe.com/…) — Buy button left out`);
+    buy = undefined;
+  }
+  return { price, buy, sold: entry.sold === true };
+}
+
 /* --------------------------------------------------------------- load */
 
 export async function loadArtworks(): Promise<Artwork[]> {
@@ -258,6 +297,7 @@ export async function loadArtworks(): Promise<Artwork[]> {
         ? typed
         : media.some((m) => m.kind === "video") ? "animation" : "painting";
 
+    const sale = saleOf(entry, label);
     const year = typeof entry.year === "number" ? entry.year : Number.parseInt(str(entry.year), 10);
 
     out.push({
@@ -269,6 +309,7 @@ export async function loadArtworks(): Promise<Artwork[]> {
       type,
       cover: media[0]!,
       media,
+      ...(sale && { sale }),
     });
   }
   return out;

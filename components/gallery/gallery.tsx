@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import type { Artwork, ArtworkType, Media } from "@/lib/artwork";
+import { BuyBlock, SoldDot, isForSale, isSold, useSold } from "@/components/shop/shop";
 import "./gallery.css";
 
 /**
@@ -43,6 +44,7 @@ const KINDS = [
   { key: "all", label: "All" },
   { key: "painting", label: "Paintings" },
   { key: "animation", label: "Animations" },
+  { key: "sale", label: "For sale" },
 ] as const;
 type KindFilter = (typeof KINDS)[number]["key"];
 
@@ -120,14 +122,18 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
 
   const [density, setDensity] = useState(DEFAULT_DENSITY);
   const [kind, setKind] = useState<KindFilter>("all");
+  const sold = useSold();
   const [hasCursor, setHasCursor] = useState(false);
   /** Whether the grid's animations run. Off when the system asks for less motion, and a button either way. */
   const [motion, setMotion] = useState(true);
 
   /** The works the filter lets through, in order. Everything below indexes into this. */
   const visible = useMemo(
-    () => (kind === "all" ? items : items.filter((a) => a.type === (kind as ArtworkType))),
-    [items, kind],
+    () =>
+      kind === "all" ? items
+        : kind === "sale" ? items.filter((a) => isForSale(a, sold))
+        : items.filter((a) => a.type === (kind as ArtworkType)),
+    [items, kind, sold],
   );
   /** Every file of every visible work, in reading order — what the arrows step through. */
   const seq = useMemo<Position[]>(
@@ -456,7 +462,8 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
           ))}
         </div>
         <div className="gal-control-group" role="group" aria-label="Show">
-          {KINDS.map((k) => (
+          {/* "For sale" only appears once something is. */}
+          {KINDS.filter((k) => k.key !== "sale" || items.some((a) => a.sale)).map((k) => (
             <button
               key={k.key}
               type="button"
@@ -480,7 +487,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
 
       {visible.length === 0 ? (
         <div className="gal-empty">
-          <div>No {kind === "animation" ? "animations" : "paintings"} yet.</div>
+          <div>{kind === "sale" ? "Nothing for sale right now." : `No ${kind === "animation" ? "animations" : "paintings"} yet.`}</div>
         </div>
       ) : (
         <div
@@ -501,7 +508,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
                 data-title={a.title}
                 data-year={a.year ?? ""}
                 data-slug={a.slug}
-                aria-label={`${a.title}${a.year ? `, ${a.year}` : ""}${a.type === "animation" ? " (animation)" : ""}${a.media.length > 1 ? `, ${a.media.length} files` : ""}`}
+                aria-label={`${a.title}${a.year ? `, ${a.year}` : ""}${a.type === "animation" ? " (animation)" : ""}${a.media.length > 1 ? `, ${a.media.length} files` : ""}${a.sale ? (isSold(a, sold) ? ", sold" : ", for sale") : ""}`}
                 onClick={(e) => {
                   // Modified clicks mean "open this elsewhere": leave them to the browser.
                   if (!isPlainClick(e)) return;
@@ -510,6 +517,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
                 }}
               >
                 <TileMedia media={a.cover} alt={a.title} eager={i < EAGER} sizes={tileSizes(aspect, unit)} />
+                <SoldDot art={a} sold={sold} />
               </a>
             );
           })}
@@ -572,6 +580,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
             <div className="gal-lightbox-title">{art.title}{art.year ? `, ${art.year}` : ""}</div>
             {art.description && <div className="gal-lightbox-desc">{art.description}</div>}
             {art.size && <div className="gal-lightbox-meta"><div>{art.size}</div></div>}
+            <BuyBlock art={art} sold={sold} />
             {art.media.length > 1 && (
               <div className="gal-lightbox-thumbs" role="group" aria-label="Files of this work">
                 {art.media.map((m, fi) => (

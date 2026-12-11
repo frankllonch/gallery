@@ -15,6 +15,13 @@
     "type         \"painting\" or \"animation\", for the filter. Left out, anything with a video",
     "             counts as an animation and everything else as a painting.                (optional)",
     "",
+    "SELLING AN ORIGINAL — add these three to the entry:",
+    "price        whole euros, e.g. 450. Its presence is what puts the work up for sale.           (optional)",
+    "buy          the Stripe Payment Link for it, https://buy.stripe.com/…  (see SHOP.md).          (optional)",
+    "             Left out, the work shows its price with an Ask (email) button instead of Buy.",
+    "sold         true once it has sold: the Buy button becomes Sold and the tile gets a red dot.  (optional)",
+    "             If the link was made with a limit of 1 payment it also shows Sold on its own within a minute.",
+    "",
     "Sizes are read from the files themselves when the site builds — never type them.",
     "For video prefer .mp4 (H.264): it carries its size and plays everywhere. .mov is fine too;",
     ".webm cannot be measured here and is laid out 16:9. A .mov straight off an iPhone (HEVC) may not play in Chrome.",
@@ -24,7 +31,7 @@
     {
       "files": [
         "Dream 14.mp4"
-            ],
+      ],
       "title": "Car guy saying hi",
       "description": "",
       "size": "",
@@ -85,7 +92,7 @@
       "size": "",
       "year": 2026
     },
-        {
+    {
       "files": [
         "Untitled_Artwork 3.mp4"
       ],
@@ -157,7 +164,7 @@
       "size": "",
       "year": 2026
     },
-        {
+    {
       "files": [
         "IMG_0712.png"
       ],

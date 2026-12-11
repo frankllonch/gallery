@@ -56,6 +56,7 @@ html:has(.gal) body {
 
 .gal-tile {
   display: block;
+  position: relative; /* for the shop's sold dot */
   flex-grow: calc(var(--a) * 10);
   flex-shrink: 1;
   flex-basis: calc(var(--a) * var(--gal-unit));
