@@ -16,7 +16,7 @@ import ThemeToggle from "@/components/theme-toggle";
 /** The links the menu keeps. Personal page: set the URL here; left empty, the link is not shown. */
 export const LINKS = {
   github: "https://github.com/frankllonch",
-  personal: "",
+  personal: "https://frankllonch.com",
 };
 
 export type View = "float" | "grid";
