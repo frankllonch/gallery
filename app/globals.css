@@ -1,38 +1,74 @@
 @import "tailwindcss";
 
-/* Inter, the three faces the page uses. */
+/* IBM Plex Mono — the typewriter the whole site is set in. Latin-1 cuts, self-hosted. */
 @font-face {
-  font-family: "Inter";
-  src: url("/fonts/inter/Inter-Regular.woff2") format("woff2");
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/plex-mono/IBMPlexMono-Regular.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
-  font-family: "Inter";
-  src: url("/fonts/inter/Inter-Bold.woff2") format("woff2");
-  font-weight: 700;
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/plex-mono/IBMPlexMono-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/plex-mono/IBMPlexMono-Medium.woff2") format("woff2");
+  font-weight: 500;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
-  font-family: "Inter";
-  src: url("/fonts/inter/Inter-ExtraBold.woff2") format("woff2");
-  font-weight: 800;
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/plex-mono/IBMPlexMono-Bold.woff2") format("woff2");
+  font-weight: 700;
   font-style: normal;
   font-display: swap;
 }
 
-/* A plain white sheet, black type. */
+/*
+ * The black tshirt is the default: white type on a black page. The toggle in
+ * the menu (components/theme-toggle.tsx) sets data-theme="light" on <html>
+ * and the two inks swap — the white tshirt.
+ */
+:root {
+  color-scheme: dark;
+  --ink: #ffffff;
+  --ink-soft: rgba(255, 255, 255, 0.55);
+  --sheet: #000000;
+  --line: rgba(255, 255, 255, 0.28);
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ink: #000000;
+  --ink-soft: rgba(0, 0, 0, 0.55);
+  --sheet: #ffffff;
+  --line: rgba(0, 0, 0, 0.28);
+}
+
+/* Which label the tshirt toggle shows; CSS decides, so the server render is right for both. */
+:root[data-theme="light"] .when-dark,
+:root:not([data-theme="light"]) .when-light {
+  display: none;
+}
+
 html {
-  background: #ffffff;
+  background: var(--sheet);
 }
 
 html,
 body {
-  color: #000000;
-  font-family: "Inter", sans-serif;
+  color: var(--ink);
+  background: var(--sheet);
+  font-family: var(--mono);
   overflow-x: hidden;
+  transition: background-color 0.4s ease, color 0.4s ease;
 }
 
 * {

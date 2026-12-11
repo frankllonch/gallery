@@ -1,52 +1,37 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
-import type { Artwork, ArtworkType, Media } from "@/lib/artwork";
+import type { Artwork, Media } from "@/lib/artwork";
 import { BuyBlock, SoldDot, isForSale, isSold, useSold } from "@/components/shop/shop";
+import Menu, { DEFAULT_DENSITY, DENSITIES, type MenuState } from "./menu";
+import { FloatField } from "./float";
 import "./gallery.css";
 
 /**
- * The gallery, ported from the Claudia Valsells site's /artwork/ page.
+ * The gallery. Two views of the same tiles:
  *
- * Three things, each a port of one of that site's client modules:
+ * - Float (the default): every work drifting on a black canvas bigger than
+ *   the screen. They bump into each other and never overlap; you can pick one
+ *   up and throw it, drag the background (or scroll) to look around, and
+ *   click a work to open it (`float.ts`).
+ * - Grid: justified rows that fill the width, ported from the Claudia
+ *   Valsells site's /artwork/ page, with three sizes.
  *
- * - the grid: justified rows that fill the width, each resolving to one
- *   height, with three densities the reader chooses (`controls.ts`) — plus a
- *   filter between paintings and animations;
- * - the pointer: over a work it becomes the work's name (`cursor.ts`);
- * - the lightbox: a work opens over the sheet, the page blurred behind it, and
- *   you move between works — and here between the files of one work — without
- *   a page load (`lightbox.ts`).
+ * Switching flies each work from where it is to where it goes. The filters
+ * (kind, year, for sale) apply to both views; the tiles are never unmounted,
+ * a filtered-out work just sinks out, so the float keeps its arrangement.
  *
- * The original's opening pile, year rail and to-scale switch are deliberately
- * not here: this gallery starts laid out. Everything is an enhancement — the
- * tiles are real links to `#slug`, which opens the work on arrival, and the
- * grid is complete and readable with scripting off.
+ * The lightbox, the pointer label and the shop pieces are as before: a work
+ * opens over the page blurred behind it, and the arrows step through every
+ * file of every work the filters let through, in the sort order.
  */
 
 /* ------------------------------------------------------------- tunables */
 
-/**
- * Density levels. `unit` is the row height each tile starts from, in px; rows
- * then grow to fill the width, so the actual height lands a little above it.
- * The original labels these with how many of its 154 works fit on a screen;
- * for a personal collection that number means nothing, so these are words.
- */
-export const DENSITIES = [
-  { unit: 300, label: "Large" },
-  { unit: 200, label: "Medium" },
-  { unit: 130, label: "Small" },
-] as const;
-export const DEFAULT_DENSITY = 2;
-
-const KINDS = [
-  { key: "all", label: "All" },
-  { key: "painting", label: "Paintings" },
-  { key: "animation", label: "Animations" },
-  { key: "sale", label: "For sale" },
-] as const;
-type KindFilter = (typeof KINDS)[number]["key"];
+/** ms: the flight between the float and the grid. */
+const FLIGHT = 750;
+const FLIGHT_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 /** Must match `.gal-lightbox-plate`'s transition in gallery.css. */
 const FADE = 420;
@@ -113,35 +98,56 @@ const writeHistory = (method: "pushState" | "replaceState", state: object, url: 
 
 interface Position { ai: number; fi: number }
 
+type Rect = { left: number; top: number; width: number; height: number };
+
 export default function Gallery({ items }: { items: readonly Artwork[] }) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<FloatField | null>(null);
+  const tileEls = useRef(new Map<string, HTMLElement>());
+  /** Where each tile was on screen just before the view changed, for the flight. */
+  const flipFrom = useRef<Map<string, Rect> | null>(null);
+  const onTapRef = useRef<(slug: string) => void>(() => undefined);
 
-  const [density, setDensity] = useState(DEFAULT_DENSITY);
-  const [kind, setKind] = useState<KindFilter>("all");
+  const [menu, setMenu] = useState<MenuState>({
+    view: "float", kind: "all", year: null, avail: "all", sort: "new", density: DEFAULT_DENSITY,
+  });
+  const { view, kind, year, avail, sort, density } = menu;
   const sold = useSold();
   const [hasCursor, setHasCursor] = useState(false);
-  /** Whether the grid's animations run. Off when the system asks for less motion, and a button either way. */
+  /** Whether the animations run. Off when the system asks for less motion. */
   const [motion, setMotion] = useState(true);
+  const [ready, setReady] = useState(false);
 
-  /** The works the filter lets through, in order. Everything below indexes into this. */
-  const visible = useMemo(
-    () =>
-      kind === "all" ? items
-        : kind === "sale" ? items.filter((a) => isForSale(a, sold))
-        : items.filter((a) => a.type === (kind as ArtworkType)),
-    [items, kind, sold],
+  const years = useMemo(
+    () => [...new Set(items.map((a) => a.year).filter((y): y is number => typeof y === "number"))].sort((a, b) => b - a),
+    [items],
   );
+
+  /** The works the filters let through, in the sort order. Everything below indexes into this. */
+  const visible = useMemo(() => {
+    const list = items
+      .map((a, i) => ({ a, i }))
+      .filter(({ a }) =>
+        (kind === "all" || a.type === kind) &&
+        (year === null || a.year === year) &&
+        (avail === "all" || (avail === "sale" ? isForSale(a, sold) : !isForSale(a, sold))));
+    // Undated works go last either way; ties keep the order of artwork.json.
+    const y = (a: Artwork) => a.year ?? (sort === "new" ? -Infinity : Infinity);
+    list.sort((p, q) => (sort === "new" ? y(q.a) - y(p.a) : y(p.a) - y(q.a)) || p.i - q.i);
+    return list.map(({ a }) => a);
+  }, [items, kind, year, avail, sort, sold]);
+  const indexOf = useMemo(() => new Map(visible.map((a, i) => [a.slug, i])), [visible]);
   /** Every file of every visible work, in reading order — what the arrows step through. */
   const seq = useMemo<Position[]>(
     () => visible.flatMap((a, ai) => a.media.map((_, fi) => ({ ai, fi }))),
     [visible],
   );
   const firstOf = useCallback((ai: number) => seq.findIndex((p) => p.ai === ai), [seq]);
-  const hasVideoTiles = visible.some((a) => a.cover.kind === "video");
 
   /* lightbox state: `shown` is what the plate draws, and lags `target` by one fade */
   const [mounted, setMounted] = useState(false);
@@ -153,7 +159,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   const pending = useRef(0);
   const teardown = useRef(0);
   const shownRef = useRef(false);
-  /** The tile to hand focus back to once the grid is live again. */
+  /** The tile to hand focus back to once the page is live again. */
   const restoreTo = useRef("");
 
   const unit = DENSITIES[density]!.unit;
@@ -162,12 +168,118 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     setMotion(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   }, []);
 
+  /* ------------------------------------------------- views and filters */
+
+  const rectsOf = (slugs: Iterable<string>) => {
+    const out = new Map<string, Rect>();
+    for (const s of slugs) {
+      const el = tileEls.current.get(s);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      out.set(s, { left: r.left, top: r.top, width: r.width, height: r.height });
+    }
+    return out;
+  };
+
+  const set = (patch: Partial<MenuState>) => {
+    if (patch.view && patch.view !== view) {
+      // Note where every visible work is now; the layout effect flies them from here.
+      flipFrom.current = rectsOf(visible.map((a) => a.slug));
+      if (view === "float") fieldRef.current?.stop();
+    }
+    setMenu((m) => ({ ...m, ...patch }));
+  };
+
+  // The field lives as long as the page (made in the layout effect below, which
+  // runs first); the view decides whether it runs.
+  useEffect(() => () => { fieldRef.current?.destroy(); fieldRef.current = null; }, []);
+
+  const activeKeys = useMemo(() => new Set(visible.map((a) => a.slug)), [visible]);
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current, world = gridRef.current;
+    if (!stage || !world) return;
+    const field = fieldRef.current ??= new FloatField(stage, world, (slug) => onTapRef.current(slug));
+    const first = flipFrom.current;
+    flipFrom.current = null;
+    const html = document.documentElement;
+    const slugs = [...activeKeys];
+
+    if (view === "float") {
+      html.classList.add("gal-floating");
+      window.scrollTo(0, 0);
+      field.place(
+        items.flatMap((a) => {
+          const el = tileEls.current.get(a.slug);
+          return el ? [{ key: a.slug, el, aspect: a.cover.width / a.cover.height }] : [];
+        }),
+        activeKeys,
+      );
+      setReady(true);
+      field.start();
+      if (!first || !motion) return;
+      // From the grid: each work flies from its cell to its place on the canvas.
+      field.freeze(true);
+      const cam = field.camera();
+      const stageBox = stage.getBoundingClientRect();
+      for (const s of slugs) {
+        const f = first.get(s), el = tileEls.current.get(s), to = field.transformOf(s), at = field.screenRect(s);
+        if (!f || !el || !to || !at) continue;
+        el.animate(
+          [
+            { transform: `translate3d(${f.left - stageBox.left + cam.x}px, ${f.top - stageBox.top + cam.y}px, 0) scale(${f.width / at.w})` },
+            { transform: to },
+          ],
+          { duration: FLIGHT, easing: FLIGHT_EASE },
+        );
+      }
+      const t = window.setTimeout(() => field.freeze(false), FLIGHT);
+      return () => window.clearTimeout(t);
+    }
+
+    // Grid: the page scrolls again and the tiles go back into the flow.
+    html.classList.remove("gal-floating");
+    world.style.transform = "";
+    for (const el of tileEls.current.values()) el.style.transform = "";
+    window.scrollTo(0, 0);
+    if (!first || !motion) return;
+    const last = rectsOf(slugs);
+    for (const s of slugs) {
+      const f = first.get(s), l = last.get(s), el = tileEls.current.get(s);
+      if (!f || !l || !el || !l.width) continue;
+      el.animate(
+        [
+          { transform: `translate3d(${f.left - l.left}px, ${f.top - l.top}px, 0) scale(${f.width / l.width})` },
+          { transform: "none" },
+        ],
+        { duration: FLIGHT, easing: FLIGHT_EASE },
+      );
+    }
+  // Only a change of view (or the first render) re-places the works.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
+
+  // A filter change: in the float the filtered-out works sink and stop colliding.
+  useEffect(() => { fieldRef.current?.setActive(activeKeys); }, [activeKeys]);
+
+  // The field only moves while it is the view and nothing is open over it.
+  useEffect(() => {
+    const field = fieldRef.current;
+    if (!field || view !== "float") return;
+    if (mounted) field.stop();
+    else field.start();
+  }, [mounted, view]);
+
+  // Leaving the page: the scroll lock must not outlive it.
+  useEffect(() => () => document.documentElement.classList.remove("gal-floating"), []);
+
   /* ------------------------------------------------- video tiles */
 
-  // Animations in the grid play only while on screen: a muted loop costs
-  // decode time whether or not anyone can see it. While a work is open the
-  // grid is blurred behind it, so everything pauses; reconnecting the observer
-  // on close replays its initial callbacks and resumes whatever is in view.
+  // Animations play only while on screen: a muted loop costs decode time
+  // whether or not anyone can see it. While a work is open the page is
+  // blurred behind it, so everything pauses; reconnecting the observer on
+  // close replays its initial callbacks and resumes whatever is in view. In
+  // the float the stage clips the canvas, so "on screen" is what the camera sees.
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -182,9 +294,8 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       (entries) => {
         for (const e of entries) {
           const v = e.target as HTMLVideoElement;
-          // Mirrors the threshold the observer fires on: leaving, the crossing
-          // reports a ratio just under it; arriving, just over.
-          if (e.isIntersecting && e.intersectionRatio >= 0.25) void v.play().catch(() => undefined);
+          const out = v.closest(".is-out");
+          if (!out && e.isIntersecting && e.intersectionRatio >= 0.25) void v.play().catch(() => undefined);
           else v.pause();
         }
       },
@@ -192,7 +303,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     );
     for (const v of videos) io.observe(v);
     return () => io.disconnect();
-  }, [visible, mounted, motion]);
+  }, [visible, mounted, motion, view]);
 
   /* ----------------------------------------------------------- cursor */
 
@@ -424,99 +535,71 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     if (Math.abs(dx) > SWIPE && Math.abs(dx) > Math.abs(dy)) show(target.current + (dx < 0 ? 1 : -1), true);
   };
 
-  /* ----------------------------------------------------------- render */
 
-  if (!items.length) {
-    return (
-      <div className="gal" ref={rootRef}>
-        <div className="gal-empty">
-          <div>
-            Nothing here yet. Drop images or videos into <code>public/artwork/</code> and list them in{" "}
-            <code>content/artwork.json</code>.
-          </div>
-        </div>
-      </div>
-    );
-  }
+  onTapRef.current = (slug) => {
+    const i = indexOf.get(slug);
+    if (i !== undefined) open(i);
+  };
+
+  /* ----------------------------------------------------------- render */
 
   const pos = seq[shown] ?? seq[0];
   const art = pos ? visible[pos.ai] : undefined;
   const media = pos && art ? art.media[pos.fi] : undefined;
+  const sizeUnit = Math.max(unit, 300);
 
   return (
-    <div ref={rootRef} className={`gal${hasCursor ? " has-cursor" : ""}`}>
+    <div ref={rootRef} className={`gal is-${view}${hasCursor ? " has-cursor" : ""}`}>
       <h1 className="sr-only">Gallery</h1>
+      {/* Without scripting nothing floats: show the works as a plain grid. */}
+      <noscript>
+        <style>{`.gal-stage{position:static!important;height:auto!important;overflow:visible!important}.gal-field{opacity:1!important}.gal.is-float .gal-tile{position:relative!important;height:auto!important}`}</style>
+      </noscript>
 
-      <div className="gal-controls" inert={isOpen}>
-        <div className="gal-control-group" role="group" aria-label="Grid size">
-          {DENSITIES.map((d, i) => (
-            <button
-              key={d.unit}
-              type="button"
-              className={`gal-control${i === density ? " is-active" : ""}`}
-              aria-pressed={i === density}
-              onClick={() => setDensity(i)}
-            >
-              {d.label}
-            </button>
-          ))}
-        </div>
-        <div className="gal-control-group" role="group" aria-label="Show">
-          {/* "For sale" only appears once something is. */}
-          {KINDS.filter((k) => k.key !== "sale" || items.some((a) => a.sale)).map((k) => (
-            <button
-              key={k.key}
-              type="button"
-              className={`gal-control${k.key === kind ? " is-active" : ""}`}
-              aria-pressed={k.key === kind}
-              onClick={() => setKind(k.key)}
-            >
-              {k.label}
-            </button>
-          ))}
-        </div>
-        {/* Looping video with no way to stop it fails anyone it distracts. */}
-        {hasVideoTiles && (
-          <div className="gal-control-group gal-control-group-end">
-            <button type="button" className="gal-control" onClick={() => setMotion((m) => !m)}>
-              {motion ? "Pause animations" : "Play animations"}
-            </button>
-          </div>
-        )}
-      </div>
+      <Menu
+        {...menu}
+        years={years}
+        shown={visible.length}
+        total={items.length}
+        inert={isOpen}
+        set={set}
+      />
 
-      {visible.length === 0 ? (
-        <div className="gal-empty">
-          <div>{kind === "sale" ? "Nothing for sale right now." : `No ${kind === "animation" ? "animations" : "paintings"} yet.`}</div>
-        </div>
-      ) : (
+      <div ref={stageRef} className="gal-stage" inert={isOpen}>
         <div
           ref={gridRef}
-          className="gal-grid"
-          inert={isOpen}
+          className={`gal-field${ready ? " is-ready" : ""}`}
           style={{ "--gal-unit": `${unit}px` } as React.CSSProperties}
         >
-          {visible.map((a, i) => {
+          {items.map((a, i) => {
             const aspect = a.cover.width / a.cover.height;
+            const at = indexOf.get(a.slug);
             return (
               <a
                 key={a.slug}
+                ref={(el) => { if (el) tileEls.current.set(a.slug, el); else tileEls.current.delete(a.slug); }}
                 id={a.slug}
-                className="gal-tile"
+                className={`gal-tile${at === undefined ? " is-out" : ""}`}
                 href={`#${a.slug}`}
-                style={{ "--a": aspect.toFixed(4) } as React.CSSProperties}
+                tabIndex={at === undefined ? -1 : undefined}
+                aria-hidden={at === undefined || undefined}
+                style={{ "--a": aspect.toFixed(4), order: at ?? 0 } as React.CSSProperties}
                 data-title={a.title}
                 data-year={a.year ?? ""}
                 data-slug={a.slug}
+                draggable={false}
                 aria-label={`${a.title}${a.year ? `, ${a.year}` : ""}${a.type === "animation" ? " (animation)" : ""}${a.media.length > 1 ? `, ${a.media.length} files` : ""}${a.sale ? (isSold(a, sold) ? ", sold" : ", for sale") : ""}`}
                 onClick={(e) => {
                   // Modified clicks mean "open this elsewhere": leave them to the browser.
-                  if (!isPlainClick(e)) return;
+                  if (!isPlainClick(e) || at === undefined) return;
                   e.preventDefault();
-                  open(i);
+                  // In the float a pointer click is the field's to judge (a
+                  // drag is not a click); the keyboard's Enter opens it here.
+                  if (view === "float" && e.detail !== 0) return;
+                  open(at);
                 }}
               >
-                <TileMedia media={a.cover} alt={a.title} eager={i < EAGER} sizes={tileSizes(aspect, unit)} />
+                <TileMedia media={a.cover} alt={a.title} eager={i < EAGER} sizes={tileSizes(aspect, sizeUnit)} />
                 <SoldDot art={a} sold={sold} />
               </a>
             );
@@ -524,6 +607,12 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
           {/* Soaks up the last row's free space, so two stragglers do not grow to
               fill a line meant for four. */}
           <div className="gal-grid-tail" aria-hidden="true" />
+        </div>
+      </div>
+
+      {visible.length === 0 && (
+        <div className="gal-empty">
+          <div>{avail === "sale" ? "Nothing for sale right now." : "Nothing here with these filters."}</div>
         </div>
       )}
 
@@ -619,7 +708,6 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   );
 }
 
-/** A work's cover in the grid: a still, or a looping muted video. */
 function TileMedia({ media, alt, eager, sizes }: { media: Media; alt: string; eager: boolean; sizes: string }) {
   if (media.kind === "image") {
     return (

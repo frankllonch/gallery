@@ -1,10 +1,14 @@
 # CLAUDE.md
 
-The gallery site (Next.js 16 App Router, React 19, Tailwind 4). The projects site is a separate repo, `frankllonch/personal_page`, deliberately not linked from here. The CV is served from public/cv.pdf.
+The gallery site (Next.js 16 App Router, React 19, Tailwind 4). The projects site is a separate repo, `frankllonch/personal_page`; the menu links to it (`LINKS.personal` in components/gallery/menu.tsx) and to GitHub, nothing else.
 
 - `content/artwork.json` + `public/artwork/` — the only things to touch to add work.
 - `lib/artwork.ts` — server-only loader: measures images (sharp) and MP4/MOV (tkhd), prefers `<file>.opt.webp` twins written by `scripts/build-artwork.mjs` (prebuild; twins are gitignored).
-- `components/gallery/` — the grid, pointer label and lightbox; `gal-` class selectors on purpose.
-- `components/wierdtext.tsx` — GSAP scramble used by the top bar.
+- `components/gallery/gallery.tsx` — the page: two views of the same tiles (Float, the default, and Grid), the filters, the pointer label and the lightbox; `gal-` class selectors on purpose. Tiles are never unmounted by a filter (`is-out`), and the grid orders them with CSS `order`, so switching views can fly each tile from one place to the other.
+- `components/gallery/float.ts` — the floating canvas: hand-written physics (drift, box collisions with a gap, throw with momentum, camera pan by dragging the background or scrolling). All tunables in `FLOAT` at the top. Writes transforms to the DOM directly, no React renders per frame.
+- `components/gallery/menu.tsx` — the fixed menu: view, kind / year / for-sale filters, sort, grid size, the tshirt, links.
+- `components/theme-toggle.tsx` — black tshirt (default) / white tshirt, ported from personal_page: `data-theme="light"` on <html>, kept in localStorage `tshirt`; the inks are `--ink`/`--sheet` in app/globals.css.
+- `components/shop/` — Stripe pieces (sold dot, buy block, `/api/sold`).
+- Type: IBM Plex Mono everywhere, self-hosted in public/fonts/plex-mono (Latin-1 cuts).
 
 `npm run dev`, `npm run build`, `npm run lint`. No tests.

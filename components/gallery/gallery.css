@@ -9,13 +9,19 @@
  */
 
 /*
- * The gallery is a plain white sheet, black
- * type. The page colour is set from here via :has(), so the first paint is
- * already right.
+ * The page is the tshirt: black by default, white with the white tshirt on
+ * (app/globals.css holds the two inks). Everything here reads the variables.
  */
 html:has(.gal),
 html:has(.gal) body {
-  background: #ffffff;
+  background: var(--sheet);
+}
+
+/* The float holds the page still: the canvas moves, not the document. */
+html.gal-floating,
+html.gal-floating body {
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .gal {
@@ -23,8 +29,10 @@ html:has(.gal) body {
   --gal-gap: clamp(1.5rem, 4.5vw, 5rem);
   --gal-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --gal-hover: 0.55s;                 /* one duration for every hover */
-  --gal-ink: #000000;
-  --gal-ink-soft: rgba(0, 0, 0, 0.55);
+  --gal-ink: var(--ink);
+  --gal-ink-soft: var(--ink-soft);
+  --gal-sheet: var(--sheet);   /* read by the shop's Buy button */
+  --gal-menu-h: 5.4rem;
 
   /* No z-index here on purpose: it would make .gal a stacking context, and
      the pointer label's `difference` blend would then only see what is
@@ -45,32 +53,127 @@ html:has(.gal) body {
  * line's free space when the grow factors on it sum to at least 1, and a lone
  * landscape tile would otherwise stop short of the edge.
  */
-.gal-grid {
+.gal-field {
+  transition: filter 0.6s var(--gal-ease);
+}
+
+.gal.is-grid .gal-field {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--gal-gap);
-  padding: var(--gal-gap) var(--gal-pad) 20vh;
-  transition: filter 0.6s var(--gal-ease);
+  padding: calc(var(--gal-menu-h) + var(--gal-gap) * 0.5) var(--gal-pad) 20vh;
 }
 
 .gal-tile {
   display: block;
   position: relative; /* for the shop's sold dot */
+  color: inherit;
+  transition: opacity 0.45s var(--gal-ease), filter 0.45s var(--gal-ease);
+}
+
+.gal.is-grid .gal-tile {
   flex-grow: calc(var(--a) * 10);
   flex-shrink: 1;
   flex-basis: calc(var(--a) * var(--gal-unit));
-  color: inherit;
   transition:
     flex-basis 0.5s var(--gal-ease),
     opacity 0.45s var(--gal-ease), filter 0.45s var(--gal-ease);
 }
 
+/* Filtered out: gone from the grid's rows. */
+.gal.is-grid .gal-tile.is-out {
+  display: none;
+}
+
 /* An invisible last item with an enormous grow factor: it takes the final
    row's slack, so the real tiles there keep the size of the rows above. */
 .gal-grid-tail {
+  order: 999999;
   flex: 999999 1 0;
   height: 0;
+}
+
+.gal.is-float .gal-grid-tail {
+  display: none;
+}
+
+/* ----------------------------------------------------------------- float */
+
+/*
+ * The stage is the screen; the field inside it is the whole canvas, moved by
+ * the camera (float.ts writes both transforms). Every tile is placed by its
+ * transform from the canvas's corner. Nothing shows until the works have
+ * been scattered, or they would all flash in a heap at the top left.
+ */
+.gal.is-float .gal-stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gal.is-float .gal-stage.is-panning {
+  cursor: grabbing;
+}
+
+.gal.is-float .gal-field {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  will-change: transform;
+}
+
+.gal.is-float .gal-field.is-ready {
+  opacity: 1;
+  transition: opacity 0.8s var(--gal-ease), filter 0.6s var(--gal-ease);
+}
+
+.gal.is-float .gal-tile {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: var(--float-h, 260px);
+  width: calc(var(--float-h, 260px) * var(--a));
+  transform-origin: 0 0;
+  will-change: transform;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+
+.gal.is-float .gal-tile img,
+.gal.is-float .gal-tile video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+/* Picked up: on top of the others, a touch bigger. The lift is on the media,
+   so the transform the field writes on the tile is left alone. */
+.gal.is-float .gal-tile.is-held {
+  z-index: 2;
+}
+
+.gal.is-float .gal-tile img,
+.gal.is-float .gal-tile video {
+  transition: transform 0.35s var(--gal-ease), filter 0.7s var(--gal-ease), opacity 0.7s var(--gal-ease);
+}
+
+.gal.is-float .gal-tile.is-held img,
+.gal.is-float .gal-tile.is-held video {
+  transform: scale(1.05);
+}
+
+/* Filtered out: sinks and fades where it floats, and takes no clicks. */
+.gal.is-float .gal-tile.is-out {
+  opacity: 0;
+  pointer-events: none;
+  filter: blur(6px);
 }
 
 /* globals.css fades every <a> on hover; the tile's hover lives on its image. */
@@ -101,57 +204,149 @@ html:has(.gal) body {
  * enough to read as attention rather than an effect, and slow enough that
  * crossing the sheet quickly does not strobe.
  */
-.gal-tile:hover img,
-.gal-tile:hover video {
+.gal.is-grid .gal-tile:hover img,
+.gal.is-grid .gal-tile:hover video,
+.gal.is-float .gal-stage:not(.is-dragging):not(.is-panning) .gal-tile:hover img,
+.gal.is-float .gal-stage:not(.is-dragging):not(.is-panning) .gal-tile:hover video {
   filter: blur(1.6px);
   opacity: 0.82;
 }
 
-/* -------------------------------------------------------------- controls */
+/* ------------------------------------------------------------------ menu */
 
-/* At the top, in the flow, under the fixed bar. Two groups: how big, and
-   which kind. */
-.gal-controls {
+/* Fixed over everything, on the page's own colour, two lines of typewriter. */
+.gal-menu {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1rem var(--gal-pad) 0.9rem;
+  background: var(--gal-sheet);
+  color: var(--gal-ink);
+  font-size: 12px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  transition: filter 0.6s var(--gal-ease), background-color 0.4s ease;
+}
+
+/* In the float the works pass under a fading edge rather than a hard strip. */
+.gal.is-float .gal-menu {
+  background: linear-gradient(var(--gal-sheet) 70%, transparent);
+  padding-bottom: 1.6rem;
+}
+
+.gal-menu-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem 2.2rem;
-  padding: calc(3.5rem + 1.4rem) var(--gal-pad) 0;
-  font-size: 11px;
-  line-height: 1.5;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--gal-ink);
-  transition: filter 0.6s var(--gal-ease);
+  align-items: baseline;
+  gap: 0.4rem 2rem;
 }
 
-.gal-control-group {
+.gal-menu-sig {
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: -0.01em;
+  color: inherit;
+  text-decoration: none;
+}
+
+.gal-menu-group {
   display: flex;
-  gap: 1.3rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.9rem;
 }
 
-.gal-control-group-end {
-  margin-left: auto;
+.gal-menu-key {
+  color: var(--gal-ink-soft);
 }
 
-.gal-control {
+.gal-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   background: none;
   border: 0;
   padding: 0;
   font: inherit;
   letter-spacing: inherit;
-  text-transform: inherit;
   color: inherit;
+  text-decoration: none;
   cursor: pointer;
   font-variant-numeric: tabular-nums;
-  transition: color var(--gal-hover) var(--gal-ease);
 }
 
-/* Black throughout; the chosen one is underlined rather than greyed. */
-.gal-control:hover,
-.gal-control.is-active {
+/* The chosen one is underlined rather than greyed. */
+.gal-menu-btn:hover,
+.gal-menu-btn.is-active {
   text-decoration: underline;
   text-underline-offset: 4px;
   text-decoration-thickness: 1px;
+}
+
+.gal-menu-end {
+  margin-left: auto;
+  display: flex;
+  gap: 1.4rem;
+  align-items: baseline;
+}
+
+.tshirt-icon {
+  align-self: center;
+  flex-shrink: 0;
+}
+
+.gal-menu-count {
+  margin-left: auto;
+  color: var(--gal-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+/* "Filter" is the phone's way to the second line; on a wide screen it is always there. */
+.gal-menu-filter {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .gal {
+    --gal-menu-h: 3.4rem;
+  }
+  .gal-menu-row {
+    gap: 0.4rem 1.2rem;
+  }
+  .gal-menu-filter {
+    display: inline-flex;
+  }
+  .gal-menu-filters {
+    display: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.7rem;
+    padding: 0.4rem 0 0.2rem;
+  }
+  .gal-menu.is-open .gal-menu-filters {
+    display: flex;
+  }
+  .gal .gal-menu.is-open {
+    background: var(--gal-sheet);
+  }
+  .gal-menu-row:first-child .gal-menu-key {
+    display: none;
+  }
+  .gal-menu-count {
+    margin-left: 0;
+  }
+  .gal-menu-end {
+    gap: 1rem;
+  }
+  /* On a phone the tshirt is just the tshirt. */
+  .tshirt-label {
+    display: none;
+  }
 }
 
 /* Focus rings only for the keyboard. A click leaves the button focused, and
@@ -203,9 +398,8 @@ html:has(.gal) body {
   color: #ffffff;
   white-space: nowrap;
   font-size: 12px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-weight: 500;
   transform: translate(-50%, -50%);
 }
 
@@ -231,12 +425,12 @@ html:has(.gal) body {
   --caption: minmax(12rem, 17rem);
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: 300;
   display: grid;
   grid-template-columns: auto var(--caption) 1fr var(--caption) auto;
   align-items: center;
   gap: var(--gal-pad);
-  padding: 4rem var(--gal-pad) var(--gal-pad);
+  padding: 3.5rem var(--gal-pad) var(--gal-pad);
   color: var(--gal-ink);
   /* `pointer-events` goes with the opacity: a fading lightbox still fills the
      screen, and while it fades it would take every click meant for the sheet. */
@@ -255,14 +449,14 @@ html:has(.gal) body {
 }
 
 /*
- * A plain white tint over the blurred sheet. The blur is not done here with
+ * A tint of the page's own colour over the blurred sheet. The blur is not done here with
  * backdrop-filter (WebKit would not blur a WebGL canvas under it); while a
  * work is open the page itself is filtered — see `html.gal-locked` below.
  */
 .gal-lightbox-veil {
   position: fixed;
   inset: 0;
-  background: rgba(255, 255, 255, 0.86);
+  background: color-mix(in srgb, var(--gal-sheet) 86%, transparent);
 }
 
 /* The veil is positioned, so anything meant to sit in front must be too. */
@@ -273,11 +467,10 @@ html:has(.gal) body {
   z-index: 1;
 }
 
-/* Below the fixed bar, which stays above the lightbox and has the CV link in
-   the corner this would otherwise share. */
+/* The menu sits under the veil while a work is open, so Close takes its corner. */
 .gal-lightbox-close {
   position: fixed;
-  top: 4.6rem;
+  top: 1.2rem;
   right: var(--gal-pad);
   z-index: 1;
   background: none;
@@ -285,8 +478,7 @@ html:has(.gal) body {
   padding: 0;
   font: inherit;
   font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
   color: var(--gal-ink-soft);
   cursor: pointer;
   transition: color 0.2s var(--gal-ease);
@@ -319,14 +511,13 @@ html:has(.gal) body {
 
 .gal-lightbox-caption {
   grid-column: 4;
-  font-size: 1rem;
-  line-height: 1.3;
+  font-size: 0.85rem;
+  line-height: 1.45;
   transition: opacity 0.42s var(--gal-ease);
 }
 
 .gal-lightbox-title {
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-weight: 700;
   margin: 0 0 0.45rem;
 }
 
@@ -444,8 +635,8 @@ html.gal-locked {
   overflow: hidden;
 }
 
-html.gal-locked .gal-grid,
-html.gal-locked .gal-controls {
+html.gal-locked .gal-field,
+html.gal-locked .gal-menu {
   filter: blur(10px);
 }
 
@@ -453,7 +644,10 @@ html.gal-locked .gal-controls {
 /* ------------------------------------------------------------- empty */
 
 .gal-empty {
-  min-height: 60vh;
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
   display: grid;
   place-items: center;
   padding: 0 var(--gal-pad);
@@ -491,7 +685,7 @@ html.gal-locked .gal-controls {
   height: 44px;
   padding: 0;
   border: 1px solid transparent;
-  background: rgba(0, 0, 0, 0.06);
+  background: color-mix(in srgb, var(--gal-ink) 6%, transparent);
   cursor: pointer;
   opacity: 0.55;
   overflow: hidden;
@@ -511,11 +705,11 @@ html.gal-locked .gal-controls {
 .gal-lightbox-thumb.is-active,
 .gal-lightbox-thumb:hover {
   opacity: 1;
-  border-color: rgba(0, 0, 0, 0.6);
+  border-color: var(--gal-ink-soft);
 }
 
 .gal-empty code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: inherit;
   font-size: 0.9em;
   color: var(--gal-ink);
 }
