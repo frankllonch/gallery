@@ -55,6 +55,8 @@ interface Entry {
   size?: unknown;
   year?: unknown;
   type?: unknown;
+  /** Set from the upload page to take a work down without deleting it. */
+  hidden?: unknown;
 }
 
 const ROOT = process.cwd();
@@ -220,6 +222,7 @@ export async function loadArtworks(): Promise<Artwork[]> {
   const seen = new Set<string>();
 
   for (const [n, entry] of entries.entries()) {
+    if (entry.hidden === true) continue;
     const label = str(entry.title) ? `"${str(entry.title)}"` : `entry #${n + 1}`;
 
     const listed: unknown[] = Array.isArray(entry.files) ? entry.files : entry.file ? [entry.file] : [];

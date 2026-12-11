@@ -1,0 +1,313 @@
+/* The upload page. Sits over the whole site (the top bar included), plain
+   black on white, sized for a thumb. Class names start with adm- on purpose. */
+
+.adm {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: #fff;
+  color: #000;
+  font-family: ui-monospace, "IBM Plex Mono", "SFMono-Regular", Menlo, monospace;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.adm button,
+.adm input,
+.adm select,
+.adm textarea {
+  font: inherit;
+  color: inherit;
+}
+.adm button {
+  background: none;
+  border: 1px solid #000;
+  border-radius: 0;
+  padding: 0.45em 0.8em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.adm button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.adm a {
+  color: inherit;
+}
+
+.adm-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  padding: max(env(safe-area-inset-top), 0.75em) 1em 0.75em;
+  background: #fff;
+  border-bottom: 1px solid #000;
+}
+.adm-head-right {
+  margin-left: auto;
+}
+.adm-main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 1em 1em calc(3em + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 1em;
+}
+
+.adm-muted {
+  color: #777;
+  font-size: 13px;
+  margin: 0;
+}
+.adm-center {
+  text-align: center;
+  justify-content: center;
+}
+.adm-error {
+  margin: 0;
+  padding: 0.6em 0.8em;
+  background: #ffe8e8;
+  color: #a00;
+}
+.adm-busy {
+  margin: 0;
+  padding: 0.6em 0.8em;
+  background: #f2f2f2;
+}
+.adm-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  flex-wrap: wrap;
+}
+.adm .adm-big {
+  width: 100%;
+  padding: 0.9em;
+  background: #000;
+  color: #fff;
+  font-weight: 600;
+}
+.adm .adm-strong {
+  background: #000;
+  color: #fff;
+}
+
+/* banner */
+.adm-banner {
+  display: flex;
+  gap: 0.8em;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 0.7em 0.9em;
+  background: #f2f2f2;
+}
+.adm-banner-live {
+  background: #e6f7e9;
+}
+.adm-banner-failed {
+  background: #ffe8e8;
+}
+.adm .adm-banner button {
+  border: 0;
+  padding: 0 0.3em;
+}
+
+/* login */
+.adm-login {
+  display: flex;
+  flex-direction: column;
+  gap: 1em;
+  margin-top: 20vh;
+}
+
+/* list */
+.adm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid #000;
+}
+.adm-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.5em 0;
+  border-bottom: 1px solid #ddd;
+}
+.adm-list li.adm-hidden .adm-list-main {
+  opacity: 0.4;
+}
+.adm .adm-list-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  border: 0;
+  padding: 0;
+  text-align: left;
+}
+.adm-list-main span {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.adm-list-main strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.adm-list-main small {
+  color: #777;
+}
+.adm-list-tools {
+  display: flex;
+  gap: 0.25em;
+}
+.adm .adm-list-tools button {
+  padding: 0.35em 0.55em;
+}
+
+.adm-thumb {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  object-fit: cover;
+  background: #eee;
+}
+.adm-thumb-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #777;
+  font-size: 11px;
+}
+
+/* form */
+.adm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1em;
+}
+.adm-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+  font-size: 13px;
+}
+.adm-form input:not([type="checkbox"]),
+.adm-form textarea,
+.adm-form select {
+  font-size: 16px; /* under 16px iOS zooms the page on focus */
+  padding: 0.55em 0.6em;
+  border: 1px solid #000;
+  border-radius: 0;
+  background: #fff;
+  width: 100%;
+}
+.adm-form .adm-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5em;
+  font-size: 15px;
+}
+.adm-check input {
+  width: 1.2em;
+  height: 1.2em;
+}
+.adm-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8em;
+  align-items: end;
+}
+.adm-form fieldset {
+  border: 1px solid #ddd;
+  padding: 0.8em;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8em;
+}
+.adm-form legend {
+  padding: 0 0.3em;
+  font-size: 13px;
+}
+
+.adm-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 0.6em;
+  margin-bottom: 0.4em;
+}
+.adm-files figure {
+  position: relative;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+}
+.adm-files .adm-thumb {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.adm-files figcaption {
+  position: absolute;
+  top: 0.3em;
+  left: 0.3em;
+  background: #000;
+  color: #fff;
+  font-size: 11px;
+  padding: 0.1em 0.4em;
+}
+.adm-file-tools {
+  display: flex;
+  gap: 0.2em;
+}
+.adm .adm-file-tools button {
+  flex: 1;
+  padding: 0.3em 0;
+  font-size: 13px;
+}
+.adm .adm-add {
+  aspect-ratio: 1;
+  border-style: dashed;
+}
+.adm .adm-delete {
+  border-color: #a00;
+  color: #a00;
+}
+.adm .adm-delete.adm-armed {
+  background: #a00;
+  color: #fff;
+}
+
+/* adjust sheet */
+.adm-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8em;
+}
+.adm-sheet-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.adm-crop {
+  display: flex;
+  justify-content: center;
+  background: #f2f2f2;
+  min-height: 40vh;
+  align-items: center;
+}
+.adm-crop img {
+  max-height: 65vh;
+  max-width: 100%;
+}
