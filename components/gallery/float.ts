@@ -1,14 +1,19 @@
 /**
- * The floating field: every work drifting on a canvas bigger than the screen.
+ * The floating field: every work drifting on a canvas bigger than the screen
+ * that wraps around on itself — go far enough left and you are back on the
+ * right, the same up and down — so there is no edge, only more works.
  *
  * Plain physics, no library. Each work is an axis-aligned box that wanders
- * slowly, bounces off the canvas edges and off the other works (they never
- * overlap), and can be picked up and thrown — it keeps its speed when let go
+ * slowly and bounces off the other works (they never overlap, the wrap
+ * included), and can be picked up and thrown — it keeps its speed when let go
  * and slows down on its own. Dragging the empty background, or scrolling,
- * moves the camera over the canvas.
+ * moves the camera; the camera is never stopped by anything.
  *
  * The field writes transforms straight onto the DOM every frame; React only
- * renders the tiles once and is never asked to re-render for motion.
+ * renders the tiles once and is never asked to re-render for motion. Each
+ * tile is drawn at the copy of its position nearest the screen, and the
+ * canvas is always at least a screen plus the widest work across, so a work
+ * is never needed on both sides of the screen at once.
  */
 
 /* ------------------------------------------------------------- tunables */
@@ -28,8 +33,6 @@ export const FLOAT = {
   friction: 1.1,
   /** Bounciness when two works collide (0 = dead stop, 1 = perfect bounce). */
   bounce: 0.55,
-  /** Bounciness off the canvas edges. */
-  wall: 0.5,
   /** Fastest a throw can go, px/s. */
   maxThrow: 2600,
   /** Pointer travel, px, past which a press is a drag and not a click. */
@@ -42,6 +45,11 @@ export const FLOAT = {
 export const floatHeight = (vw: number, vh: number) =>
   vw < 600 ? Math.round(Math.max(120, Math.min(190, vh * 0.2))) : Math.round(Math.max(170, Math.min(300, vh * 0.3)));
 
+/** Wrap `v` into [0, m). */
+const mod = (v: number, m: number) => ((v % m) + m) % m;
+/** The shortest signed distance from 0 to `d` on a loop of length `m`. */
+const near = (d: number, m: number) => d - m * Math.round(d / m);
+
 /* ---------------------------------------------------------------- types */
 
 interface Body {
@@ -49,6 +57,7 @@ interface Body {
   el: HTMLElement;
   w: number;
   h: number;
+  /** Top-left corner on the canvas, always in [0, W) × [0, H). */
   x: number;
   y: number;
   vx: number;
@@ -75,16 +84,20 @@ export class FloatField {
   private order: Body[] = [];
   private W = 0;
   private H = 0;
+  /** Widest and tallest work, for where a tile is drawn across the wrap. */
+  private maxW = 0;
+  private maxH = 0;
   private cam = { x: 0, y: 0, vx: 0, vy: 0 };
   private frame = 0;
   private last = 0;
   private frozen = false;
-  private height = 0;
+  /** Whether the field is the view: when not, it ignores input and writes nothing. */
+  private live = false;
   private reduce = false;
 
   /** The press in progress: on a work, or on the background. */
   private press:
-    | { kind: "body"; id: number; body: Body; ox: number; oy: number; sx: number; sy: number; t0: number; dragging: boolean; samples: Sample[] }
+    | { kind: "body"; id: number; body: Body; ox: number; oy: number; sx: number; sy: number; dragging: boolean; samples: Sample[] }
     | { kind: "pan"; id: number; sx: number; sy: number; cx: number; cy: number; samples: Sample[] }
     | null = null;
 
@@ -104,6 +117,7 @@ export class FloatField {
 
   destroy() {
     this.stop();
+    this.live = false;
     this.stage.removeEventListener("pointerdown", this.onDown);
     this.stage.removeEventListener("wheel", this.onWheel);
     window.removeEventListener("pointermove", this.onMove);
@@ -119,19 +133,22 @@ export class FloatField {
    */
   place(items: readonly FloatItem[], activeKeys: ReadonlySet<string>) {
     const vw = window.innerWidth, vh = window.innerHeight;
-    this.height = floatHeight(vw, vh);
-    const h = this.height;
+    const h = floatHeight(vw, vh);
     this.world.style.setProperty("--float-h", `${h}px`);
 
     const g = FLOAT.gap;
+    this.maxW = Math.max(...items.map((it) => Math.round(it.aspect * h)), 0) + g;
+    this.maxH = h + g;
     const area = items.reduce((s, it) => s + (it.aspect * h + g) * (h + g), 0);
-    const ratio = vw / vh;
     const worldArea = Math.max(area / FLOAT.fill, vw * vh * FLOAT.minScreens * FLOAT.minScreens);
     const fresh = !this.W;
     if (fresh) {
-      this.W = Math.max(vw * FLOAT.minScreens, Math.sqrt(worldArea * ratio));
+      this.W = Math.max(vw * FLOAT.minScreens, Math.sqrt(worldArea * (vw / vh)));
       this.H = Math.max(vh * FLOAT.minScreens, worldArea / this.W);
     }
+    // Never so small that a work could be needed on both sides of the screen at once.
+    this.W = Math.max(this.W, vw + this.maxW + g);
+    this.H = Math.max(this.H, vh + this.maxH + g);
 
     const next = new Map<string, Body>();
     const placed: Body[] = [];
@@ -148,11 +165,7 @@ export class FloatField {
     }
     this.bodies = next;
     this.order = placed;
-    if (fresh) {
-      this.cam.x = (this.W - vw) / 2;
-      this.cam.y = (this.H - vh) / 2;
-    }
-    this.clampCam();
+    this.live = true;
     this.render();
   }
 
@@ -167,25 +180,24 @@ export class FloatField {
     this.last = 0;
   }
 
-  /** Where a work currently is on screen, for the transition to and from the grid. */
+  /** Where a work is drawn on the stage, for the transition to and from the grid. */
   screenRect(key: string): { x: number; y: number; w: number; h: number } | null {
     const b = this.bodies.get(key);
     if (!b) return null;
-    const r = this.stage.getBoundingClientRect();
-    return { x: b.x - this.cam.x + r.left, y: b.y - this.cam.y + r.top, w: b.w, h: b.h };
+    const s = this.screenOf(b);
+    return { x: s.x, y: s.y, w: b.w, h: b.h };
   }
 
-  /** A work's transform on the canvas, as the field writes it. */
+  /** A work's transform, as the field writes it. */
   transformOf(key: string): string | null {
     const b = this.bodies.get(key);
-    return b ? `translate3d(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px, 0)` : null;
+    if (!b) return null;
+    const s = this.screenOf(b);
+    return `translate3d(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px, 0)`;
   }
 
-  /** The camera offset, to turn a screen rect into a canvas position. */
-  camera() { return { x: this.cam.x, y: this.cam.y }; }
-
   start() {
-    if (this.frame) return;
+    if (this.frame || !this.live) return;
     this.last = 0;
     this.frame = requestAnimationFrame(this.tick);
   }
@@ -196,19 +208,45 @@ export class FloatField {
     this.press = null;
   }
 
+  /** Leave the view: no input, no writes, until `place` is called again. */
+  park() {
+    this.stop();
+    this.live = false;
+    this.stage.classList.remove("is-panning", "is-dragging");
+    for (const b of this.order) b.el.classList.remove("is-held");
+  }
+
+  /* --------------------------------------------------------- geometry */
+
+  /** The copy of a work's position nearest the screen: x in [-maxW, W - maxW). */
+  private screenOf(b: Body) {
+    return {
+      x: mod(b.x - this.cam.x + this.maxW, this.W) - this.maxW,
+      y: mod(b.y - this.cam.y + this.maxH, this.H) - this.maxH,
+    };
+  }
+
+  /** How far two boxes (plus the gap) overlap across the wrap; 0 on an axis where they don't. */
+  private overlap(ax: number, ay: number, aw: number, ah: number, b: Body) {
+    const g = FLOAT.gap;
+    const dx = near(b.x + b.w / 2 - (ax + aw / 2), this.W);
+    const dy = near(b.y + b.h / 2 - (ay + ah / 2), this.H);
+    const ox = (aw + b.w) / 2 + g - Math.abs(dx);
+    const oy = (ah + b.h) / 2 + g - Math.abs(dy);
+    return { ox, oy, dx, dy };
+  }
+
   /* --------------------------------------------------------- placement */
 
   /** A random spot where the work does not touch any other; the best of many tries if the canvas is crowded. */
   private scatter(b: Body, others: readonly Body[]) {
-    const g = FLOAT.gap;
     let best = { x: 0, y: 0, hit: Infinity };
     for (let i = 0; i < 200; i++) {
-      const x = g + Math.random() * Math.max(1, this.W - b.w - 2 * g);
-      const y = g + Math.random() * Math.max(1, this.H - b.h - 2 * g);
+      const x = Math.random() * this.W;
+      const y = Math.random() * this.H;
       let hit = 0;
       for (const o of others) {
-        const ox = Math.min(x + b.w + g, o.x + o.w + g) - Math.max(x, o.x);
-        const oy = Math.min(y + b.h + g, o.y + o.h + g) - Math.max(y, o.y);
+        const { ox, oy } = this.overlap(x, y, b.w, b.h, o);
         if (ox > 0 && oy > 0) hit += ox * oy;
       }
       if (hit < best.hit) best = { x, y, hit };
@@ -242,12 +280,11 @@ export class FloatField {
       const push = cruise * F.friction * dt;
       b.vx = b.vx * fr + Math.cos(b.heading) * push;
       b.vy = b.vy * fr + Math.sin(b.heading) * push;
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      this.walls(b);
+      b.x = mod(b.x + b.vx * dt, this.W);
+      b.y = mod(b.y + b.vy * dt, this.H);
     }
 
-    // A few passes so a pile of works settles without overlapping.
+    // A few passes so a crowd of works settles without overlapping.
     for (let pass = 0; pass < 3; pass++) {
       for (let i = 0; i < this.order.length; i++) {
         const a = this.order[i]!;
@@ -267,36 +304,24 @@ export class FloatField {
       this.cam.vx *= pf;
       this.cam.vy *= pf;
       if (Math.hypot(this.cam.vx, this.cam.vy) < 5) this.cam.vx = this.cam.vy = 0;
-      this.clampCam();
     }
-  }
-
-  private walls(b: Body) {
-    const e = FLOAT.wall;
-    if (b.x < 0) { b.x = 0; b.vx = Math.abs(b.vx) * e; b.heading = Math.PI - b.heading; }
-    else if (b.x + b.w > this.W) { b.x = this.W - b.w; b.vx = -Math.abs(b.vx) * e; b.heading = Math.PI - b.heading; }
-    if (b.y < 0) { b.y = 0; b.vy = Math.abs(b.vy) * e; b.heading = -b.heading; }
-    else if (b.y + b.h > this.H) { b.y = this.H - b.h; b.vy = -Math.abs(b.vy) * e; b.heading = -b.heading; }
   }
 
   /** Two boxes (plus the gap) overlapping: push them apart on the shallower axis and bounce. */
   private collide(a: Body, b: Body) {
-    const g = FLOAT.gap;
-    const ox = Math.min(a.x + a.w + g, b.x + b.w + g) - Math.max(a.x, b.x);
-    if (ox <= 0) return;
-    const oy = Math.min(a.y + a.h + g, b.y + b.h + g) - Math.max(a.y, b.y);
-    if (oy <= 0) return;
+    const { ox, oy, dx, dy } = this.overlap(a.x, a.y, a.w, a.h, b);
+    if (ox <= 0 || oy <= 0) return;
     // A held work is immovable: it shoves, it is not shoved.
     const ia = a.held ? 0 : 1, ib = b.held ? 0 : 1;
     const sum = ia + ib;
     if (!sum) return;
 
-    let nx = 0, ny = 0, depth: number;
-    if (ox < oy) { nx = a.x + a.w / 2 < b.x + b.w / 2 ? -1 : 1; depth = ox; }
-    else { ny = a.y + a.h / 2 < b.y + b.h / 2 ? -1 : 1; depth = oy; }
     // n points from b to a.
-    a.x += nx * depth * (ia / sum); a.y += ny * depth * (ia / sum);
-    b.x -= nx * depth * (ib / sum); b.y -= ny * depth * (ib / sum);
+    let nx = 0, ny = 0, depth: number;
+    if (ox < oy) { nx = dx > 0 ? -1 : 1; depth = ox; }
+    else { ny = dy > 0 ? -1 : 1; depth = oy; }
+    a.x = mod(a.x + nx * depth * (ia / sum), this.W); a.y = mod(a.y + ny * depth * (ia / sum), this.H);
+    b.x = mod(b.x - nx * depth * (ib / sum), this.W); b.y = mod(b.y - ny * depth * (ib / sum), this.H);
 
     const rv = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
     if (rv < 0) {
@@ -307,22 +332,14 @@ export class FloatField {
       if (ia) a.heading = Math.atan2(a.vy, a.vx);
       if (ib) b.heading = Math.atan2(b.vy, b.vx);
     }
-    if (ia) this.walls(a);
-    if (ib) this.walls(b);
   }
 
   private render() {
-    this.world.style.transform = `translate3d(${(-this.cam.x).toFixed(1)}px, ${(-this.cam.y).toFixed(1)}px, 0)`;
+    if (!this.live) return;
     for (const b of this.order) {
-      b.el.style.transform = `translate3d(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px, 0)`;
+      const s = this.screenOf(b);
+      b.el.style.transform = `translate3d(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px, 0)`;
     }
-  }
-
-  private clampCam() {
-    const vw = this.stage.clientWidth || window.innerWidth;
-    const vh = this.stage.clientHeight || window.innerHeight;
-    this.cam.x = Math.max(0, Math.min(this.W - vw, this.cam.x));
-    this.cam.y = Math.max(0, Math.min(this.H - vh, this.cam.y));
   }
 
   /* ----------------------------------------------------------- input */
@@ -334,15 +351,15 @@ export class FloatField {
   }
 
   private onDown = (e: PointerEvent) => {
-    if (this.frozen || this.press || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (!this.live || this.frozen || this.press || (e.pointerType === "mouse" && e.button !== 0)) return;
     const b = this.bodyAt(e.target);
     const s = [{ x: e.clientX, y: e.clientY, t: e.timeStamp }];
     if (b) {
-      const r = this.stage.getBoundingClientRect();
+      const at = this.screenOf(b);
       this.press = {
         kind: "body", id: e.pointerId, body: b,
-        ox: e.clientX - r.left + this.cam.x - b.x, oy: e.clientY - r.top + this.cam.y - b.y,
-        sx: e.clientX, sy: e.clientY, t0: e.timeStamp, dragging: false, samples: s,
+        ox: e.clientX - at.x, oy: e.clientY - at.y,
+        sx: e.clientX, sy: e.clientY, dragging: false, samples: s,
       };
     } else {
       this.cam.vx = this.cam.vy = 0;
@@ -362,7 +379,6 @@ export class FloatField {
     if (p.kind === "pan") {
       this.cam.x = p.cx - (e.clientX - p.sx);
       this.cam.y = p.cy - (e.clientY - p.sy);
-      this.clampCam();
       return;
     }
     const b = p.body;
@@ -373,11 +389,8 @@ export class FloatField {
       b.el.classList.add("is-held");
       this.stage.classList.add("is-dragging");
     }
-    const r = this.stage.getBoundingClientRect();
-    b.x = e.clientX - r.left + this.cam.x - p.ox;
-    b.y = e.clientY - r.top + this.cam.y - p.oy;
-    b.x = Math.max(0, Math.min(this.W - b.w, b.x));
-    b.y = Math.max(0, Math.min(this.H - b.h, b.y));
+    b.x = mod(e.clientX - p.ox + this.cam.x, this.W);
+    b.y = mod(e.clientY - p.oy + this.cam.y, this.H);
     // Shoves others with its own speed.
     const v = velocity(p.samples);
     b.vx = v.x; b.vy = v.y;
@@ -412,24 +425,22 @@ export class FloatField {
   };
 
   private onWheel = (e: WheelEvent) => {
-    // Scrolling, or a trackpad's two-finger swipe, pans the canvas.
-    if (e.ctrlKey) return; // pinch-zoom stays the browser's
+    // Only while floating: in the grid the page scrolls as any page does.
+    if (!this.live || e.ctrlKey) return; // pinch-zoom stays the browser's
     e.preventDefault();
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
     this.cam.vx = this.cam.vy = 0;
     this.cam.x += e.deltaX * unit;
     this.cam.y += e.deltaY * unit;
-    this.clampCam();
     this.render();
   };
 
   private onResize = () => {
-    this.clampCam();
     this.render();
   };
 }
 
-/** Pointer speed over its last ~100 ms, px/s. */
+/** Pointer speed over its last ~100 ms, px/s. A pointer that stopped before letting go throws nothing. */
 function velocity(samples: readonly Sample[], now?: number): { x: number; y: number } {
   const last = samples[samples.length - 1];
   if (!last) return { x: 0, y: 0 };
@@ -439,7 +450,6 @@ function velocity(samples: readonly Sample[], now?: number): { x: number; y: num
     first = samples[i]!;
   }
   const dt = (last.t - first.t) / 1000;
-  // A pointer that stopped before letting go throws nothing.
   if (dt <= 0 || (now !== undefined && now - last.t > 90)) return { x: 0, y: 0 };
   return { x: (last.x - first.x) / dt, y: (last.y - first.y) / dt };
 }

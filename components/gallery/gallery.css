@@ -214,7 +214,12 @@ html.gal-floating body {
 
 /* ------------------------------------------------------------------ menu */
 
-/* Fixed over everything, on the page's own colour, two lines of typewriter. */
+/*
+ * Fixed over everything, two lines of typewriter, with nothing behind them:
+ * white drawn in `difference`, so the menu is the negative of whatever
+ * passes under it — white on black, black on white, inverted over a work.
+ * (Needs .gal not to be a stacking context, see above.)
+ */
 .gal-menu {
   position: fixed;
   top: 0;
@@ -225,24 +230,24 @@ html.gal-floating body {
   flex-direction: column;
   gap: 0.55rem;
   padding: 1rem var(--gal-pad) 0.9rem;
-  background: var(--gal-sheet);
-  color: var(--gal-ink);
+  color: #ffffff;
+  mix-blend-mode: difference;
   font-size: 12px;
   line-height: 1.4;
   letter-spacing: 0.02em;
-  transition: filter 0.6s var(--gal-ease), background-color 0.4s ease;
+  transition: filter 0.6s var(--gal-ease);
+  pointer-events: none;
 }
 
-/* In the float the works pass under a fading edge rather than a hard strip. */
-.gal.is-float .gal-menu {
-  background: linear-gradient(var(--gal-sheet) 70%, transparent);
-  padding-bottom: 1.6rem;
+/* The strip itself takes no clicks, so the works under it can still be grabbed; its controls do. */
+.gal-menu-row > * {
+  pointer-events: auto;
 }
 
 .gal-menu-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0.4rem 2rem;
 }
 
@@ -272,7 +277,9 @@ html.gal-floating body {
   background: none;
   border: 0;
   padding: 0;
+  margin: 0;
   font: inherit;
+  line-height: inherit;
   letter-spacing: inherit;
   color: inherit;
   text-decoration: none;
@@ -292,12 +299,15 @@ html.gal-floating body {
   margin-left: auto;
   display: flex;
   gap: 1.4rem;
-  align-items: baseline;
+  align-items: center;
 }
 
 .tshirt-icon {
-  align-self: center;
   flex-shrink: 0;
+  /* Sits on the text's line, the same height as the words beside it. */
+  width: 1.1em;
+  height: 1.1em;
+  margin-top: -0.1em;
 }
 
 .gal-menu-count {
@@ -330,9 +340,6 @@ html.gal-floating body {
   }
   .gal-menu.is-open .gal-menu-filters {
     display: flex;
-  }
-  .gal .gal-menu.is-open {
-    background: var(--gal-sheet);
   }
   .gal-menu-row:first-child .gal-menu-key {
     display: none;

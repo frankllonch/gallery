@@ -182,10 +182,14 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   };
 
   const set = (patch: Partial<MenuState>) => {
+    // Sorting or filtering is a way of looking through the works: it takes you to the grid.
+    if (patch.kind !== undefined || patch.year !== undefined || patch.avail !== undefined || patch.sort !== undefined) {
+      patch = { ...patch, view: "grid" };
+    }
     if (patch.view && patch.view !== view) {
       // Note where every visible work is now; the layout effect flies them from here.
       flipFrom.current = rectsOf(visible.map((a) => a.slug));
-      if (view === "float") fieldRef.current?.stop();
+      if (view === "float") fieldRef.current?.park();
     }
     setMenu((m) => ({ ...m, ...patch }));
   };
@@ -220,14 +224,13 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       if (!first || !motion) return;
       // From the grid: each work flies from its cell to its place on the canvas.
       field.freeze(true);
-      const cam = field.camera();
       const stageBox = stage.getBoundingClientRect();
       for (const s of slugs) {
         const f = first.get(s), el = tileEls.current.get(s), to = field.transformOf(s), at = field.screenRect(s);
         if (!f || !el || !to || !at) continue;
         el.animate(
           [
-            { transform: `translate3d(${f.left - stageBox.left + cam.x}px, ${f.top - stageBox.top + cam.y}px, 0) scale(${f.width / at.w})` },
+            { transform: `translate3d(${f.left - stageBox.left}px, ${f.top - stageBox.top}px, 0) scale(${f.width / at.w})` },
             { transform: to },
           ],
           { duration: FLIGHT, easing: FLIGHT_EASE },
