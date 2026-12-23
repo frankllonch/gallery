@@ -1,4 +1,5 @@
 import Gallery from "@/components/gallery/gallery";
+import Loader from "@/components/loader";
 import { loadArtworks } from "@/lib/artwork";
 
 /**
@@ -8,5 +9,14 @@ import { loadArtworks } from "@/lib/artwork";
  */
 export default async function GalleryPage() {
   const items = await loadArtworks();
-  return <Gallery items={items} />;
+  return (
+    <>
+      {/* The overlay is removed by its own script; without JS it must not trap the page. */}
+      <noscript>
+        <style>{`#intro-loader{display:none!important}`}</style>
+      </noscript>
+      <Loader />
+      <Gallery items={items} />
+    </>
+  );
 }

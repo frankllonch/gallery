@@ -662,6 +662,11 @@ html.gal-locked .gal-menu {
   color: var(--gal-ink-soft);
 }
 
+/* The sentence itself takes the pointer, for the scramble. */
+.gal-empty .scramble {
+  pointer-events: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gal *,
   .gal *::before,

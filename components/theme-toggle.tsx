@@ -1,5 +1,7 @@
 "use client";
 
+import Scramble from "@/components/scramble";
+
 /** Where the choice is kept between visits. Black is the default and is never stored. */
 export const TSHIRT_KEY = "tshirt";
 
@@ -35,11 +37,11 @@ export default function ThemeToggle({ className = "" }: { className?: string }) 
       </svg>
       <span className="when-dark">
         <span className="sr-only">Dark mode on. Switch to the white tshirt</span>
-        <span aria-hidden="true" className="tshirt-label">White tshirt</span>
+        <span aria-hidden="true" className="tshirt-label"><Scramble text="White tshirt" /></span>
       </span>
       <span className="when-light">
         <span className="sr-only">Light mode on. Switch to the black tshirt</span>
-        <span aria-hidden="true" className="tshirt-label">Black tshirt</span>
+        <span aria-hidden="true" className="tshirt-label"><Scramble text="Black tshirt" /></span>
       </span>
     </button>
   );

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import type { Artwork, Media } from "@/lib/artwork";
+import Scramble, { scrambleInto } from "@/components/scramble";
 import { BuyBlock, SoldDot, isForSale, isSold, useSold } from "@/components/shop/shop";
 import Menu, { DEFAULT_DENSITY, DENSITIES, type MenuState } from "./menu";
 import { FloatField } from "./float";
@@ -323,6 +324,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
 
     let targetX = 0, targetY = 0, x = 0, y = 0;
     let active = false;
+    let named = "";
     let frame = 0;
     let placed = false;
 
@@ -350,7 +352,8 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       if (usable && title) {
         const year = usable.dataset.year;
         const text = year ? `${title}, ${year}` : title;
-        if (label.textContent !== text) label.textContent = text;
+        // Landing on a work: its name scrambles into place.
+        if (!active || text !== named) { named = text; scrambleInto(label, text); }
         if (!active) { active = true; cursor.classList.add("is-visible"); }
         // Snap rather than trail while it is standing in for the pointer.
         x = targetX; y = targetY;
@@ -615,7 +618,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
 
       {visible.length === 0 && (
         <div className="gal-empty">
-          <div>{avail === "sale" ? "Nothing for sale right now." : "Nothing here with these filters."}</div>
+          <div><Scramble text={avail === "sale" ? "Nothing for sale right now." : "Nothing here with these filters."} /></div>
         </div>
       )}
 
@@ -637,7 +640,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
           onTouchEnd={onTouchEnd}
         >
           <div className="gal-lightbox-veil" onClick={() => close(true)} />
-          <button type="button" className="gal-lightbox-close" onClick={() => close(true)}>Close</button>
+          <button type="button" className="gal-lightbox-close" onClick={() => close(true)}><Scramble text="Close" /></button>
           <button type="button" className="gal-lightbox-nav gal-lightbox-prev" aria-label="Previous" onClick={() => show(target.current - 1, true)}>←</button>
 
           <div className="gal-lightbox-plate">
@@ -669,9 +672,9 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
           </div>
 
           <div className="gal-lightbox-caption">
-            <div className="gal-lightbox-title">{art.title}{art.year ? `, ${art.year}` : ""}</div>
-            {art.description && <div className="gal-lightbox-desc">{art.description}</div>}
-            {art.size && <div className="gal-lightbox-meta"><div>{art.size}</div></div>}
+            <div className="gal-lightbox-title"><Scramble text={`${art.title}${art.year ? `, ${art.year}` : ""}`} /></div>
+            {art.description && <div className="gal-lightbox-desc"><Scramble text={art.description} /></div>}
+            {art.size && <div className="gal-lightbox-meta"><div><Scramble text={art.size} /></div></div>}
             <BuyBlock art={art} sold={sold} />
             {art.media.length > 1 && (
               <div className="gal-lightbox-thumbs" role="group" aria-label="Files of this work">
@@ -693,8 +696,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
               </div>
             )}
             <div className="gal-lightbox-count">
-              {pos.ai + 1} of {visible.length}
-              {art.media.length > 1 ? ` · ${pos.fi + 1} / ${art.media.length}` : ""}
+              <Scramble text={`${pos.ai + 1} of ${visible.length}${art.media.length > 1 ? ` · ${pos.fi + 1} / ${art.media.length}` : ""}`} />
             </div>
           </div>
 

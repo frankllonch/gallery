@@ -8,6 +8,8 @@ The gallery site (Next.js 16 App Router, React 19, Tailwind 4). The projects sit
 - `components/gallery/float.ts` — the floating canvas: hand-written physics (drift, box collisions with a gap, throw with momentum, camera pan by dragging the background or scrolling). All tunables in `FLOAT` at the top. Writes transforms to the DOM directly, no React renders per frame.
 - `components/gallery/menu.tsx` — the fixed menu: view, kind / year / for-sale filters, sort, grid size, the tshirt, links.
 - `components/theme-toggle.tsx` — black tshirt (default) / white tshirt, ported from personal_page: `data-theme="light"` on <html>, kept in localStorage `tshirt`; the inks are `--ink`/`--sheet` in app/globals.css.
+- `components/scramble.tsx` — the hover scramble from personal_page, on all the visible text: put new text in `<Scramble text="…" />`. Reach and speed in `SCRAMBLE` at the top.
+- `components/loader.tsx` + `public/loader/` — the intro (the car uncovering "frank"), from personal_page. Rendered by app/page.tsx, not the layout, so other routes don't get it.
 - `components/shop/` — Stripe pieces (sold dot, buy block, `/api/sold`).
 - Type: IBM Plex Mono everywhere, self-hosted in public/fonts/plex-mono (Latin-1 cuts).
 

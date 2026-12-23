@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Scramble from "@/components/scramble";
 import type { Artwork } from "@/lib/artwork";
 import "./shop.css";
 
@@ -44,19 +45,19 @@ export function BuyBlock({ art, sold }: { art: Artwork; sold: ReadonlySet<string
   if (isSold(art, sold)) {
     return (
       <div className="shop">
-        <span className="shop-dot shop-dot-inline" aria-hidden="true" /> Sold
+        <span className="shop-dot shop-dot-inline" aria-hidden="true" /> <Scramble text="Sold" />
       </div>
     );
   }
   return (
     <div className="shop">
-      <span className="shop-price">{euros.format(sale.price)}</span>
-      <span className="shop-note">Original · shipping within Spain</span>
+      <span className="shop-price"><Scramble text={euros.format(sale.price)} /></span>
+      <span className="shop-note"><Scramble text="Original · shipping within Spain" /></span>
       {sale.buy ? (
         // Same tab: Stripe's checkout returns here when it is done or cancelled.
-        <a className="shop-buy" href={sale.buy}>Buy</a>
+        <a className="shop-buy" href={sale.buy}><Scramble text="Buy" /></a>
       ) : (
-        <a className="shop-buy" href={`mailto:llonchfrank@gmail.com?subject=${encodeURIComponent(art.title)}`}>Ask</a>
+        <a className="shop-buy" href={`mailto:llonchfrank@gmail.com?subject=${encodeURIComponent(art.title)}`}><Scramble text="Ask" /></a>
       )}
     </div>
   );

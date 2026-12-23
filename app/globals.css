@@ -84,3 +84,16 @@ video {
 button {
   font-family: inherit;
 }
+
+/* The loose letters of components/scramble.tsx. They are rewritten as they
+   scramble, and WebKit drops a click whose mousedown node is gone by mouseup:
+   transparent to hit-testing, both ends of the click land on their parent. */
+.scramble-char {
+  pointer-events: none;
+}
+
+/* Selecting text should not pick up the screen-reader copy as well. */
+.scramble > .sr-only {
+  user-select: none;
+  -webkit-user-select: none;
+}

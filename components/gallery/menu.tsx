@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Scramble from "@/components/scramble";
 import ThemeToggle from "@/components/theme-toggle";
 
 /**
@@ -69,7 +70,7 @@ function Choice<T extends string | number | null>({
 }) {
   return (
     <div className="gal-menu-group" role="group" aria-label={label}>
-      <span className="gal-menu-key" aria-hidden="true">{label}</span>
+      <span className="gal-menu-key" aria-hidden="true"><Scramble text={label} /></span>
       {options.map((o) => (
         <button
           key={String(o.key)}
@@ -78,7 +79,7 @@ function Choice<T extends string | number | null>({
           aria-pressed={o.key === value}
           onClick={() => onPick(o.key)}
         >
-          {o.label}
+          <Scramble text={o.label} />
         </button>
       ))}
     </div>
@@ -92,7 +93,7 @@ export default function Menu(p: Props) {
   return (
     <header className={`gal-menu${open ? " is-open" : ""}`} inert={p.inert}>
       <div className="gal-menu-row">
-        <Link href="/" className="gal-menu-sig" aria-label="Gallery home">frank</Link>
+        <Link href="/" className="gal-menu-sig" aria-label="Gallery home"><Scramble text="frank" /></Link>
 
         <Choice
           label="View"
@@ -108,14 +109,14 @@ export default function Menu(p: Props) {
           aria-controls="gal-menu-filters"
           onClick={() => setOpen((o) => !o)}
         >
-          Filter{filtered ? ` (${p.shown})` : ""}
+          <Scramble text={`Filter${filtered ? ` (${p.shown})` : ""}`} />
         </button>
 
         <div className="gal-menu-end">
           <ThemeToggle className="gal-menu-btn" />
-          <a className="gal-menu-btn gal-menu-link" href={LINKS.github} target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a className="gal-menu-btn gal-menu-link" href={LINKS.github} target="_blank" rel="noopener noreferrer"><Scramble text="GitHub" /></a>
           {LINKS.personal && (
-            <a className="gal-menu-btn gal-menu-link" href={LINKS.personal} target="_blank" rel="noopener noreferrer">Personal page</a>
+            <a className="gal-menu-btn gal-menu-link" href={LINKS.personal} target="_blank" rel="noopener noreferrer"><Scramble text="Personal page" /></a>
           )}
         </div>
       </div>
@@ -146,7 +147,7 @@ export default function Menu(p: Props) {
           />
         )}
         <span className="gal-menu-count" aria-live="polite">
-          {p.shown} / {p.total}
+          <Scramble text={`${p.shown} / ${p.total}`} />
         </span>
       </div>
     </header>
