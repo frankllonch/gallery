@@ -8,7 +8,7 @@ import ThemeToggle from "@/components/theme-toggle";
 /**
  * The menu over the gallery, all in the typewriter face. Two lines:
  *
- *   frank   Float · Grid                          White tshirt   GitHub   Personal page
+ *   frank   Float · Grid · Sphere                 White tshirt   GitHub   Personal page
  *   All · Paintings · Animations   Year   Availability   Sort   Size (grid only)
  *
  * On a phone the second line folds behind "Filter".
@@ -20,7 +20,7 @@ export const LINKS = {
   personal: "https://frankllonch.com",
 };
 
-export type View = "float" | "grid";
+export type View = "float" | "grid" | "sphere";
 export type KindFilter = "all" | "painting" | "animation";
 export type Availability = "all" | "sale" | "unavailable";
 export type Sort = "new" | "old";
@@ -97,7 +97,7 @@ export default function Menu(p: Props) {
 
         <Choice
           label="View"
-          options={[{ key: "float", label: "Float" }, { key: "grid", label: "Grid" }] as const}
+          options={[{ key: "float", label: "Float" }, { key: "grid", label: "Grid" }, { key: "sphere", label: "Sphere" }] as const}
           value={p.view}
           onPick={(view) => p.set({ view })}
         />

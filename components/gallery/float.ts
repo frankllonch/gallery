@@ -75,7 +75,7 @@ export interface FloatItem {
   aspect: number;
 }
 
-interface Sample { x: number; y: number; t: number }
+export interface Sample { x: number; y: number; t: number }
 
 /* ---------------------------------------------------------------- field */
 
@@ -441,7 +441,7 @@ export class FloatField {
 }
 
 /** Pointer speed over its last ~100 ms, px/s. A pointer that stopped before letting go throws nothing. */
-function velocity(samples: readonly Sample[], now?: number): { x: number; y: number } {
+export function velocity(samples: readonly Sample[], now?: number): { x: number; y: number } {
   const last = samples[samples.length - 1];
   if (!last) return { x: 0, y: 0 };
   let first = last;
