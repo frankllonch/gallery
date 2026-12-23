@@ -234,6 +234,28 @@ html.gal-floating body {
 }
 
 /*
+ * The globe is painted on a canvas (sphere-paint.ts); the tiles stay for the
+ * keyboard and screen readers, out of sight and out of the pointer's way.
+ */
+.gal-sphere-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.gal-stage.is-painted .gal-tile {
+  opacity: 0;
+  pointer-events: none;
+  will-change: auto;
+}
+
+.gal.has-cursor .gal-stage.is-over {
+  cursor: none;
+}
+
+/*
  * A work opens by flying from the globe to the plate, over the other works
  * opened out and dimmed: no veil and no blur, the depth does their job.
  */
@@ -248,16 +270,30 @@ html.gal-locked .gal.is-sphere .gal-field {
 html.gal-locked .gal.is-sphere .gal-cursor,
 html.gal-locked .gal.is-sphere .gal-menu {
   opacity: 0;
+  filter: none;
 }
 
 .gal.is-sphere .gal-menu {
-  transition: filter 0.6s var(--gal-ease), opacity 0.5s var(--gal-ease);
+  transition: opacity 0.5s var(--gal-ease);
+}
+
+/* The words wait for the works to clear out of their way, and leave first. */
+.gal.is-sphere .gal-lightbox {
+  transition: opacity 0.25s ease;
+}
+
+.gal.is-sphere .gal-lightbox.is-open {
+  transition: opacity 0.6s ease 0.45s;
+}
+
+.gal.is-sphere .gal-lightbox-plate {
+  transition: opacity 0.28s ease;
 }
 
 /* While it flies the tile is the picture; the plate only marks its place. */
-.gal-lightbox.is-flying .gal-lightbox-plate {
+.gal.is-sphere .gal-lightbox.is-flying .gal-lightbox-plate {
   opacity: 0;
-  transition: none;
+  transition: opacity 0.12s ease;
 }
 
 /* ------------------------------------------------------------------ menu */

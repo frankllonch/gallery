@@ -7,7 +7,7 @@ import Scramble, { scrambleInto } from "@/components/scramble";
 import { BuyBlock, SoldDot, isForSale, isSold, useSold } from "@/components/shop/shop";
 import Menu, { DEFAULT_DENSITY, DENSITIES, type MenuState } from "./menu";
 import { FloatField } from "./float";
-import { SphereField, type ScreenRect } from "./sphere";
+import { SPHERE, SphereField, type ScreenRect } from "./sphere";
 import "./gallery.css";
 
 /**
@@ -39,6 +39,8 @@ const FLIGHT_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 /** Must match `.gal-lightbox-plate`'s transition in gallery.css. */
 const FADE = 420;
+/** ms: the plate fading in over the landed tile; must match `.gal-lightbox-plate` under `.is-sphere` in gallery.css. */
+const LAND = 280;
 /** Must match `.gal-lightbox`'s opacity transition in gallery.css. */
 const CLOSE = 620;
 const SWIPE = 48;
@@ -223,6 +225,19 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     return el ? [{ key: a.slug, el, aspect: a.cover.width / a.cover.height }] : [];
   });
   const onSphere = useRef("");
+  const onHoverRef = useRef<(el: HTMLElement | null) => void>(() => undefined);
+  const makeSphere = (stage: HTMLElement, world: HTMLElement) =>
+    new SphereField(stage, world, (slug) => onTapRef.current(slug), (el) => onHoverRef.current(el));
+
+  // Once the page has settled, get the works' pictures ready for the sphere,
+  // so that choosing it has nothing left to load.
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      const stage = stageRef.current, world = gridRef.current;
+      if (stage && world) (sphereRef.current ??= makeSphere(stage, world)).warm(tileEls.current);
+    }, 2500);
+    return () => window.clearTimeout(t);
+  }, []);
 
   useLayoutEffect(() => {
     const stage = stageRef.current, world = gridRef.current;
@@ -237,7 +252,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       html.classList.add("gal-floating");
       window.scrollTo(0, 0);
       world.style.transform = "";
-      const sphere = sphereRef.current ??= new SphereField(stage, world, (slug) => onTapRef.current(slug));
+      const sphere = sphereRef.current ??= makeSphere(stage, world);
       onSphere.current = slugs.join();
       sphere.place(sphereItems(), motion ? first : null);
       return;
@@ -334,6 +349,8 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     if (!root) return;
     const videos = [...root.querySelectorAll<HTMLVideoElement>(".gal-tile video")];
     if (!videos.length) return;
+    // The sphere plays its own: the ones on the near side.
+    if (view === "sphere" && sphereRef.current?.painted) return;
     if (mounted || !motion) {
       for (const v of videos) v.pause();
       return;
@@ -384,16 +401,9 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
         : 0;
     };
 
-    const onMove = (event: PointerEvent) => {
-      if (event.pointerType !== "mouse") return;
-      targetX = event.clientX;
-      targetY = event.clientY;
-      // Start where the pointer already is, or the label swoops in from 0,0.
-      if (!placed) { placed = true; x = targetX; y = targetY; }
-
-      const usable = (event.target as Element | null)?.closest<HTMLElement>(".gal-tile") ?? null;
+    /** Name the work under the pointer, or nothing. */
+    const name = (usable: HTMLElement | null) => {
       const title = usable?.dataset.title ?? "";
-
       if (usable && title) {
         const year = usable.dataset.year;
         const text = year ? `${title}, ${year}` : title;
@@ -407,6 +417,23 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
         cursor.classList.remove("is-visible");
       }
       if (!frame) frame = requestAnimationFrame(tick);
+    };
+    // The painted sphere says itself what is under the pointer.
+    onHoverRef.current = name;
+
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      targetX = event.clientX;
+      targetY = event.clientY;
+      // Start where the pointer already is, or the label swoops in from 0,0.
+      if (!placed) { placed = true; x = targetX; y = targetY; }
+
+      if (sphereRef.current?.painted) {
+        if (active) { x = targetX; y = targetY; }
+        if (!frame) frame = requestAnimationFrame(tick);
+        return;
+      }
+      name((event.target as Element | null)?.closest<HTMLElement>(".gal-tile") ?? null);
     };
     const onLeave = () => { active = false; cursor.classList.remove("is-visible"); };
 
@@ -446,9 +473,10 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   const land = () => {
     flight.current = null;
     setFlying(false);
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (shownRef.current) sphereRef.current?.handOver();
-    }));
+    // The plate fades in over the tile, which only looks like it sharpening.
+    window.setTimeout(() => {
+      if (shownRef.current && !flight.current) sphereRef.current?.handOver();
+    }, LAND);
   };
 
   // The lightbox is laid out: send the work from the sphere to its place in it.
@@ -549,7 +577,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       const slug = inbound?.slug ?? (p ? visible[p.ai]!.slug : "");
       const video = plateMedia(), tile = tileEls.current.get(slug)?.querySelector("video");
       if (!inbound && tile && p?.fi === 0 && video instanceof HTMLVideoElement) tile.currentTime = video.currentTime;
-      sphereRef.current?.close(slug, inbound ? null : plateRect(slug));
+      sphereRef.current?.close(slug, inbound ? null : plateRect(slug), p?.fi === 0 && !inbound && video instanceof HTMLVideoElement ? video : undefined);
       setFlying(true);
     }
     ticket.current++;
@@ -559,7 +587,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     setChanging(false);
     document.documentElement.classList.remove("gal-locked");
     // Held until the fade has finished, or the painting vanishes mid-close.
-    teardown.current = window.setTimeout(() => { setMounted(false); setFlying(false); }, CLOSE);
+    teardown.current = window.setTimeout(() => { setMounted(false); setFlying(false); }, view === "sphere" ? SPHERE.dive + 80 : CLOSE);
     // Escape and Close leave history as they found it: the lightbox's entry
     // goes, and the popstate that follows finds nothing open and does nothing.
     if (restore) history.back();
