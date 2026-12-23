@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
     minimumCacheTTL: 60 * 60 * 24 * 365,
   },
   compress: true,
+  experimental: {
+    // Marks this app as upgraded by `next upgrade --agent=security`.
+    agentUpgrade: "security",
+  },
 };
 
 export default nextConfig;
