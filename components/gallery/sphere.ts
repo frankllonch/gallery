@@ -192,6 +192,7 @@ export class SphereField {
 
   private frame = 0;
   private last = 0;
+  private revealed = false;
   private live = false;
   private reduce: boolean;
   private painter: SpherePainter;
@@ -454,7 +455,7 @@ export class SphereField {
     this.frame = requestAnimationFrame(this.tick);
     const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 0;
     this.last = now;
-    if (!dt) return;
+    if (!dt || this.covered()) return;
     this.step(dt);
     this.render();
     // A work is open and everything has settled: nothing moves until it closes.
@@ -464,6 +465,18 @@ export class SphereField {
       this.frame = 0;
     }
   };
+
+  /**
+   * Whether the intro (components/loader.tsx) still hides the page. Nothing is
+   * drawn under it, so the car has the machine to itself; the globe sets off
+   * as the curtain lifts, with its pictures loaded meanwhile.
+   */
+  private covered() {
+    if (this.revealed) return false;
+    const intro = document.getElementById("intro-loader");
+    this.revealed = !intro || intro.hasAttribute("data-leaving");
+    return !this.revealed;
+  }
 
   private step(dt: number) {
     const F = SPHERE;

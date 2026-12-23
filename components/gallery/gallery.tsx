@@ -13,13 +13,13 @@ import "./gallery.css";
 /**
  * The gallery. Three views of the same tiles:
  *
- * - Float (the default): every work drifting on a black canvas bigger than
+ * - Float: every work drifting on a black canvas bigger than
  *   the screen. They bump into each other and never overlap; you can pick one
  *   up and throw it, drag the background (or scroll) to look around, and
  *   click a work to open it (`float.ts`).
  * - Grid: justified rows that fill the width, ported from the Claudia
  *   Valsells site's /artwork/ page, with three sizes.
- * - Sphere: the works on a globe to turn and zoom (`sphere.ts`). A work
+ * - Sphere (the default): the works on a globe to turn and zoom (`sphere.ts`). A work
  *   flies off it into the lightbox, and back onto it on closing.
  *
  * Switching flies each work from where it is to where it goes. The filters
@@ -122,7 +122,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   const onTapRef = useRef<(slug: string) => void>(() => undefined);
 
   const [menu, setMenu] = useState<MenuState>({
-    view: "float", kind: "all", year: null, avail: "all", sort: "new", density: DEFAULT_DENSITY,
+    view: "sphere", kind: "all", year: null, avail: "all", sort: "new", density: DEFAULT_DENSITY,
   });
   const { view, kind, year, avail, sort, density } = menu;
   const sold = useSold();
@@ -255,6 +255,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       const sphere = sphereRef.current ??= makeSphere(stage, world);
       onSphere.current = slugs.join();
       sphere.place(sphereItems(), motion ? first : null);
+      setReady(true);
       return;
     }
 
@@ -667,8 +668,14 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     const h = parseHash();
     const ai = h ? visible.findIndex((a) => a.slug === h.slug) : -1;
     if (ai < 0) return;
-    writeHistory("replaceState", {}, location.pathname + location.search);
-    open(ai, h!.fi);
+    // A moment later, once Next has patched the history calls (its own effects
+    // run after this one): an entry written before that lacks its markers, and
+    // coming Back to one makes Next reload the page.
+    const t = window.setTimeout(() => {
+      writeHistory("replaceState", {}, location.pathname + location.search);
+      open(ai, h!.fi);
+    }, 0);
+    return () => window.clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -702,9 +709,9 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   return (
     <div ref={rootRef} className={`gal is-${view}${hasCursor ? " has-cursor" : ""}`}>
       <h1 className="sr-only">Gallery</h1>
-      {/* Without scripting nothing floats: show the works as a plain grid. */}
+      {/* Without scripting nothing turns or floats: show the works as a plain grid. */}
       <noscript>
-        <style>{`.gal-stage{position:static!important;height:auto!important;overflow:visible!important}.gal-field{opacity:1!important}.gal.is-float .gal-tile{position:relative!important;height:auto!important}`}</style>
+        <style>{`.gal-stage{position:static!important;height:auto!important;overflow:visible!important}.gal .gal-field{position:static!important;opacity:1!important;display:flex;flex-wrap:wrap;gap:2rem;padding:7rem 2rem 2rem}.gal .gal-tile{position:relative!important;height:auto!important}`}</style>
       </noscript>
 
       <Menu

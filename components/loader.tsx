@@ -285,7 +285,7 @@ export default function Loader() {
   };
 
   return (
-    <div id="intro-loader" style={shell} aria-hidden="true">
+    <div id="intro-loader" data-leaving={leaving || undefined} style={shell} aria-hidden="true">
       <div data-loader="word" style={word}>frank</div>
 
       {/* Both have left the viewport by the time the curtain lifts, so stop
