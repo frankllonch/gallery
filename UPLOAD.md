@@ -28,7 +28,7 @@ or keep in sync.
 1. **Make a GitHub token** at github.com → Settings → Developer settings →
    Fine-grained tokens → *Generate new token*:
    - Repository access: **Only select repositories → gallery**
-   - Permissions: **Contents: Read and write**, **Deployments: Read-only**
+   - Permissions: **Contents: Read and write**
    - Expiration: whatever you like (a year is fine). When it expires, uploads
      stop with an error until you put in a new one.
 2. **In Vercel**, go to the gallery project → Settings → Environment Variables,

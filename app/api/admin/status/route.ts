@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   try {
     return Response.json(await deployState(sha));
   } catch {
-    // The token may lack Deployments: read. The page then just says "about a minute".
+    // The page then just says "about a minute".
     return Response.json({ state: "unknown" });
   }
 }

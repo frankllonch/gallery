@@ -246,7 +246,7 @@ function LiveBanner({ what, state, url, onClose }: { what: string; state: string
   const text =
     state === "live" ? "Live on the site." :
     state === "failed" ? "The site build failed. The change is saved; check Vercel." :
-    state === "unknown" ? "Saved. It'll be live in about a minute." :
+    state === "unknown" ? "Saved. If it isn't on the site in a few minutes, check the build in Vercel." :
     "Saved. Putting it live (about a minute)…";
   return (
     <div className={`adm-banner adm-banner-${state}`}>

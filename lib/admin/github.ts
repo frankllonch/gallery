@@ -8,8 +8,7 @@
  * one commit, however many files it carries.
  *
  * Environment:
- *   GITHUB_TOKEN   fine-grained token for this repo: Contents read/write,
- *                  Deployments read (for the "live" check).
+ *   GITHUB_TOKEN   fine-grained token for this repo: Contents read/write.
  *   GITHUB_REPO    owner/name. Defaults to the repo Vercel deployed from.
  *   GITHUB_BRANCH  Defaults to the branch Vercel deployed from, so a preview
  *                  deploy writes to its own branch and never to main.
@@ -174,18 +173,17 @@ export async function commit(edit: (data: ArtworkFile) => Change): Promise<{ sha
 
 export type LiveState = "building" | "live" | "failed" | "unknown";
 
-/** Whether Vercel has finished deploying a commit, from the deployment it reports back to GitHub. */
-export async function deployState(sha: string): Promise<{ state: LiveState; url?: string }> {
-  const deployments = await gh<{ id: number; environment: string }[]>(`/deployments?sha=${sha}&per_page=10`);
-  if (!deployments.length) return { state: "building" };
-  // Production first when there is one.
-  const d = deployments.find((x) => /production/i.test(x.environment)) ?? deployments[0]!;
-  const statuses = await gh<{ state: string; environment_url?: string; target_url?: string }[]>(
-    `/deployments/${d.id}/statuses?per_page=1`,
-  );
-  const s = statuses[0];
-  if (!s) return { state: "building" };
-  if (s.state === "success") return { state: "live", url: s.environment_url || s.target_url };
-  if (s.state === "failure" || s.state === "error") return { state: "failed", url: s.target_url };
-  return { state: "building" };
+/**
+ * Whether the site is serving a commit yet. Vercel reports its deployments
+ * back to GitHub only as commit statuses, which a contents-only token can't
+ * read, so ask the running deployment instead: it knows the commit it was
+ * built from, and once that is the saved commit or one after it, the change
+ * is live.
+ */
+export async function deployState(sha: string): Promise<{ state: LiveState }> {
+  const serving = process.env.VERCEL_GIT_COMMIT_SHA;
+  if (!serving) return { state: "unknown" }; // not on Vercel
+  if (serving === sha) return { state: "live" };
+  const cmp = await gh<{ status: string }>(`/compare/${sha}...${serving}`);
+  return { state: cmp.status === "identical" || cmp.status === "ahead" ? "live" : "building" };
 }
