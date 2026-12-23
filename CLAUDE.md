@@ -13,5 +13,6 @@ The gallery site (Next.js 16 App Router, React 19, Tailwind 4). The projects sit
 - `components/loader.tsx` + `public/loader/` — the intro (the car uncovering "frank"), from personal_page. Rendered by app/page.tsx, not the layout, so other routes don't get it.
 - `components/shop/` — Stripe pieces (sold dot, buy block, `/api/sold`).
 - Type: IBM Plex Mono everywhere, self-hosted in public/fonts/plex-mono (Latin-1 cuts).
+- `/upload` (`components/admin/`, `app/api/admin/`, `lib/admin/`) — phone upload page; every save is a GitHub commit via the git-data API. Setup in UPLOAD.md. Entries can carry `"hidden": true`.
 
 `npm run dev`, `npm run build`, `npm run lint`. No tests.
