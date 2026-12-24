@@ -8,7 +8,7 @@ import ThemeToggle from "@/components/theme-toggle";
 /**
  * The menu over the gallery, all in the typewriter face. Two lines:
  *
- *   frank   Float · Grid · Sphere                 White tshirt   GitHub   Personal page
+ *   frank                                         White tshirt   GitHub   Personal page
  *   All · Paintings · Animations   Year   Availability   Sort   Size (grid only)
  *
  * On a phone the second line folds behind "Filter".
@@ -21,6 +21,16 @@ export const LINKS = {
 };
 
 export type View = "float" | "grid" | "sphere";
+/**
+ * The views on offer. Only the sphere for now; Float and Grid are still here
+ * and work as they did: add them back to this list and the choice reappears.
+ */
+export const VIEWS: readonly { key: View; label: string }[] = [
+  { key: "sphere", label: "Sphere" },
+  // { key: "float", label: "Float" },
+  // { key: "grid", label: "Grid" },
+];
+
 export type KindFilter = "all" | "painting" | "animation";
 export type Availability = "all" | "sale" | "unavailable";
 export type Sort = "new" | "old";
@@ -95,12 +105,9 @@ export default function Menu(p: Props) {
       <div className="gal-menu-row">
         <Link href="/" className="gal-menu-sig" aria-label="Gallery home"><Scramble text="frank" /></Link>
 
-        <Choice
-          label="View"
-          options={[{ key: "float", label: "Float" }, { key: "grid", label: "Grid" }, { key: "sphere", label: "Sphere" }] as const}
-          value={p.view}
-          onPick={(view) => p.set({ view })}
-        />
+        {VIEWS.length > 1 && (
+          <Choice label="View" options={VIEWS} value={p.view} onPick={(view) => p.set({ view })} />
+        )}
 
         <button
           type="button"

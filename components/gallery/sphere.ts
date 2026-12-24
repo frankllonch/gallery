@@ -7,6 +7,9 @@
  * so it always fills the same part of the screen; zooming in goes closer, and
  * a bigger globe can be zoomed further, down to the same size of work.
  *
+ * With too few works for a sphere (a filter, say) they stand in one ring
+ * instead. Filtering or sorting moves every work to its new place.
+ *
  * Opening a work dives in: the globe turns to it, the others open out past
  * the camera and dim, and the work itself flies off the surface to where the
  * lightbox shows it. Closing plays the same thing backwards.
@@ -43,6 +46,23 @@ export const SPHERE = {
   maxThrow: 9,
   /** How near a pole can be tipped to the front, radians. */
   maxPitch: 1.45,
+  /** Tipped this much to begin with, radians. */
+  tilt: 0.18,
+
+  /** This many works or fewer make a ring instead of a sphere. */
+  ringMax: 12,
+  /** Radius of the smallest ring, and the space between its works, in work heights. */
+  ringMinRadius: 0.95,
+  ringGap: 0.2,
+  /** The most of the screen a ring takes: its width, its height, and the height of the work at the front. */
+  ringW: 0.86,
+  ringH: 0.86,
+  ringWork: 0.52,
+  /** Seen a little from above, and never from so high that the works are edge-on. */
+  ringTilt: -0.2,
+  ringMaxPitch: 0.85,
+  ringBackOpacity: 0.3,
+
   minZoom: 0.6,
   /** At full zoom a work is this share of the screen's height. */
   closest: 0.62,
@@ -50,7 +70,7 @@ export const SPHERE = {
   tapSlop: 6,
   /** ms: a work's flight to the lightbox, and back. */
   dive: 1100,
-  /** ms: the works gathering into the globe when the view is chosen, and the last one's head start lost. */
+  /** ms: the works moving into place, and how much later than the first the last one sets off. */
   gather: 1000,
   stagger: 350,
   /** While a work is open: how far the others open out, and how visible they stay. */
@@ -75,8 +95,9 @@ interface Tile {
   shrink: number;
   lon: number;
   lat: number;
-  /** Where it flies in from, and when, while the globe gathers. */
+  /** Where it flies in from, how visible it was there, and when it sets off, while the works gather. */
   from: Pose | null;
+  fromAlpha: number;
   delay: number;
   /** Last values written, to skip the writes that change nothing. */
   z: number;
@@ -90,11 +111,47 @@ interface Slot { lon: number; lat: number }
 
 /* --------------------------------------------------------------- layout */
 
+export interface Layout {
+  shape: "sphere" | "ring";
+  /** In work heights. */
+  radius: number;
+  slots: Slot[];
+}
+
 /**
- * The smallest globe (radius in work heights) whose rings hold all the works,
- * and where each goes. Exported for its own sake: it is pure.
+ * Where each work goes, in the order given, and how big that makes the whole:
+ * a sphere, or a single ring when there are too few to look like one. The
+ * works go round in order. Exported for its own sake: it is pure.
  */
-export function layoutSphere(widths: readonly number[]): { radius: number; slots: Slot[] } {
+export function layoutWorks(widths: readonly number[]): Layout {
+  return widths.length > SPHERE.ringMax ? layoutSphere(widths) : layoutRing(widths);
+}
+
+/** One ring, as tight as its works allow. */
+function layoutRing(widths: readonly number[]): Layout {
+  // A flat work on a ring takes up the angle its two edges are seen at from the middle.
+  const spans = (r: number) => widths.map((w) => 2 * Math.atan(w / 2 / r) + SPHERE.ringGap / r);
+  const total = (r: number) => spans(r).reduce((a, b) => a + b, 0);
+  let radius: number = SPHERE.ringMinRadius;
+  while (total(radius) > 2 * Math.PI) radius *= 1.01;
+
+  const spare = (2 * Math.PI - total(radius)) / (widths.length || 1);
+  let at = 0;
+  const slots = spans(radius).map((span, i): Slot => {
+    const half = (span + spare) / 2;
+    if (i) at += half;
+    const lon = at;
+    at += half;
+    return { lon, lat: 0 };
+  });
+  return { shape: "ring", radius, slots };
+}
+
+/**
+ * The smallest sphere whose rings of latitude hold all the works. As far as
+ * their widths allow, the first ones in the order are nearest the equator.
+ */
+function layoutSphere(widths: readonly number[]): Layout {
   const g = SPHERE.gap;
   const byWidth = widths.map((_, i) => i).sort((a, b) => widths[b]! - widths[a]! || a - b);
 
@@ -122,25 +179,48 @@ export function layoutSphere(widths: readonly number[]): { radius: number; slots
     });
     if (!fits) continue;
 
+    // Then bring the earlier works in towards the equator, trading places with
+    // later ones wherever that leaves neither ring crowded.
+    const spareAll = 1 - rings.reduce((s, r) => s + r.used, 0) / rings.reduce((s, r) => s + r.room, 0);
+    const roomy = (r: (typeof rings)[number], more: number) => r.used + more <= r.room * (1 - Math.min(spareAll, 0.1) / 2);
+    for (let pass = 0, moved = true; moved && pass < 8; pass++) {
+      moved = false;
+      for (let a = 0; a < rings.length; a++) for (let b = a + 1; b < rings.length; b++) {
+        const inner = rings[a]!, outer = rings[b]!;
+        if (Math.abs(Math.abs(inner.lat) - Math.abs(outer.lat)) < 1e-6) continue;
+        for (let x = 0; x < inner.items.length; x++) for (let y = 0; y < outer.items.length; y++) {
+          const late = inner.items[x]!, early = outer.items[y]!;
+          const d = widths[early]! - widths[late]!;
+          if (early > late || !roomy(inner, d) || !roomy(outer, -d)) continue;
+          inner.items[x] = early; outer.items[y] = late;
+          inner.used += d; outer.used -= d;
+          moved = true;
+        }
+      }
+    }
+
     const slots: Slot[] = new Array(widths.length);
     rings.forEach((r, ri) => {
       r.items.sort((a, b) => a - b);
       const spare = (r.room - r.used) / (r.items.length || 1);
       // Each ring starts somewhere else, so the gaps never line up in a seam.
       let at = ri * 2.4;
-      for (const i of r.items) {
-        const span = ((widths[i]! + g + spare) / r.room) * 2 * Math.PI;
-        slots[i] = { lat: r.lat, lon: at + (ri === 0 && i === r.items[0] ? 0 : span / 2) };
-        at += ri === 0 && i === r.items[0] ? span / 2 : span;
-      }
+      r.items.forEach((i, k) => {
+        const half = ((widths[i]! + g + spare) / r.room) * Math.PI;
+        if (ri || k) at += half;
+        slots[i] = { lat: r.lat, lon: at };
+        at += half;
+      });
     });
-    return { radius, slots };
+    return { shape: "sphere", radius, slots };
   }
 }
 
 /* ----------------------------------------------------------------- math */
 
 const TAU = Math.PI * 2;
+/** The same angle, the short way round: within half a turn of 0. */
+const near = (a: number) => a - TAU * Math.round(a / TAU);
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -155,6 +235,9 @@ const easeInOut = (k: number) => k * k * k * (k * (k * 6 - 15) + 10);
 export class SphereField {
   private tiles: Tile[] = [];
   private byKey = new Map<string, Tile>();
+  /** Works a filter has just taken out, on their way to nothing. */
+  private leaving: Tile[] = [];
+  private shape: Layout["shape"] = "sphere";
   /** The globe's radius, in work heights. */
   private radius = 1;
   /** Farthest any corner is from the centre, in work heights. */
@@ -164,7 +247,7 @@ export class SphereField {
   private view = { cx: 0, cy: 0, w: 1, h: 1, unit: 1, maxZoom: 3 };
 
   private yaw = 0;
-  private pitch = 0.18;
+  private pitch: number = SPHERE.tilt;
   private vYaw = 0;
   private vPitch = 0;
   private zoom = 1;
@@ -192,6 +275,8 @@ export class SphereField {
 
   private frame = 0;
   private last = 0;
+  /** Seconds a work alone has been swaying. */
+  private sway = 0;
   private revealed = false;
   private live = false;
   private reduce: boolean;
@@ -247,40 +332,64 @@ export class SphereField {
     this.stage.classList.toggle("is-painted", on);
     if (on && !this.painter.canvas.isConnected) this.stage.append(this.painter.canvas);
     // Whichever way they were drawn until now, start the tiles clean.
-    for (const t of this.tiles) { this.release(t); t.z = NaN; t.front = null; }
+    for (const t of [...this.tiles, ...this.leaving]) { this.release(t); t.z = NaN; t.front = null; }
   }
 
   /**
-   * Build the globe out of these works, in their order. With `from`, each one
-   * flies in from where it was on screen.
+   * Build the globe out of these works, in their order. `from` is where each
+   * one flies in from: places on the screen, or, with "here", wherever it is on
+   * the globe already; works that are new come up in place, and the ones no
+   * longer wanted sink away.
    */
-  place(items: readonly FloatItem[], from: ReadonlyMap<string, ScreenRect> | null) {
+  place(items: readonly FloatItem[], from: ReadonlyMap<string, ScreenRect> | "here" | null) {
     const keep = new Set(items.map((it) => it.key));
-    for (const t of this.tiles) if (!keep.has(t.key)) this.release(t);
+    const moving = from === "here" && this.live && !this.reduce;
+    const wasDist = this.dist;
+    const was = new Map(moving ? [
+      ...this.tiles.map((t) => [t.key, { tile: t, ...this.drawn(t) }] as const),
+      ...this.leaving.map((t) => [t.key, { tile: t, ...this.sinking(t) }] as const),
+    ] : []);
+    for (const t of [...this.tiles, ...this.leaving]) if (!keep.has(t.key)) this.release(t);
 
     this.baseH = floatHeight(window.innerWidth, window.innerHeight);
     this.world.style.setProperty("--float-h", `${this.baseH}px`);
 
     const widths = items.map((it) => Math.min(it.aspect, SPHERE.maxAspect));
-    const { radius, slots } = layoutSphere(widths);
+    const { shape, radius, slots } = layoutWorks(widths);
+    this.shape = shape;
     this.radius = radius;
     this.reach = Math.max(radius, ...widths.map((w) => Math.hypot(radius, w / 2, 0.5)));
     this.live = true;
     this.out = null;
+    this.aim = null;
+    this.vYaw = this.vPitch = 0;
+    // The first work to the front, and the whole of it in view.
+    this.yaw = -(slots[0]?.lon ?? 0);
+    this.pitch = shape === "ring" ? SPHERE.ringTilt : SPHERE.tilt;
+    this.zoom = this.zoomTo = 1;
     this.measure();
+
+    // The camera may have moved: rescaling the depths keeps every work looking exactly where it was.
+    const k = this.dist / wasDist;
+    const deep = (v: Vec): Vec => [v[0], v[1], v[2] * k];
+    const carried = (p: Pose): Pose => ({ x: deep(p.x), y: deep(p.y), c: deep(p.c) });
+    this.leaving = [...was.values()].filter(({ tile }) => !keep.has(tile.key))
+      .map(({ tile, at, alpha }) => ({ ...tile, from: carried(at), fromAlpha: alpha, delay: 0, z: NaN, front: null }));
 
     this.tiles = items.map((it, i) => {
       const w = this.baseH * it.aspect;
-      const at = from?.get(it.key);
+      const at = from && from !== "here" ? from.get(it.key) : undefined;
+      const old = was.get(it.key);
       return {
         key: it.key, el: it.el, w, h: this.baseH, shrink: widths[i]! / it.aspect, ...slots[i]!,
-        from: at ? this.flat(at, w, this.baseH) : null,
+        from: at ? this.flat(at, w, this.baseH) : old ? carried(old.at) : null,
+        fromAlpha: old ? old.alpha : at ? 1 : 0,
         delay: (i / items.length) * SPHERE.stagger, z: NaN, front: null,
-        soft: 0, video: it.el.querySelector("video"),
+        soft: old?.tile.soft ?? 0, video: it.el.querySelector("video"),
       };
     });
     this.byKey = new Map(this.tiles.map((t) => [t.key, t]));
-    this.gathering = from && !this.reduce ? 0 : null;
+    this.gathering = moving || (from && from !== "here" && !this.reduce) ? 0 : null;
     this.hovered = null;
     this.painter.load(new Map(items.map((it) => [it.key, it.el])));
     this.showCanvas();
@@ -301,8 +410,9 @@ export class SphereField {
     this.setHovered(null);
     this.focused = "";
     this.endPress();
-    for (const t of this.tiles) this.release(t);
+    for (const t of [...this.tiles, ...this.leaving]) this.release(t);
     this.tiles = [];
+    this.leaving = [];
     this.byKey.clear();
   }
 
@@ -326,7 +436,7 @@ export class SphereField {
     const tile = this.byKey.get(key);
     if (!tile) { done(); return; }
     this.endPress();
-    this.gathering = null;
+    this.settle();
     this.vYaw = this.vPitch = 0;
     this.setHovered(null);
     const aim = this.facing(tile);
@@ -375,7 +485,9 @@ export class SphereField {
   /** The globe turned so that this work faces out, the short way round. */
   private facing(t: Tile) {
     const yaw = this.yaw + ((((-t.lon - this.yaw) % TAU) + TAU * 1.5) % TAU) - Math.PI;
-    return { yaw, pitch: clamp(-t.lat, -SPHERE.maxPitch, SPHERE.maxPitch) };
+    // A ring keeps its tilt: seen level, its far side would hide behind the near one.
+    const pitch = this.shape === "ring" ? SPHERE.ringTilt : clamp(-t.lat, -this.maxPitch, this.maxPitch);
+    return { yaw, pitch };
   }
 
   /* --------------------------------------------------------- geometry */
@@ -384,18 +496,51 @@ export class SphereField {
     const vw = this.stage.clientWidth, vh = this.stage.clientHeight;
     // The menu is over the stage; the globe sits in what is left under it.
     const menu = parseFloat(getComputedStyle(this.world).getPropertyValue("--gal-menu-h")) * 16 || 0;
-    const fit = Math.min(vw * SPHERE.fitW, (vh - menu) * SPHERE.fitH);
-    // A sphere's outline is a little wider than its radius in perspective.
-    const D = SPHERE.distance;
-    const unit = (fit / this.reach) * (Math.sqrt(D * D - 1) / D);
+    const D = this.far;
+    let unit: number, cy = menu / 2 + vh / 2;
+    if (this.shape === "ring") {
+      const box = this.ringBox();
+      unit = Math.min(
+        (vw * SPHERE.ringW) / box.w,
+        ((vh - menu) * SPHERE.ringH) / (box.bottom - box.top),
+        ((vh - menu) * SPHERE.ringWork) / (D / (D - 1)),
+      );
+      cy -= ((box.top + box.bottom) / 2) * unit;
+    } else {
+      // A sphere's outline is a little wider than its radius in perspective.
+      const fit = Math.min(vw * SPHERE.fitW, (vh - menu) * SPHERE.fitH);
+      unit = (fit / this.reach) * (Math.sqrt(D * D - 1) / D);
+    }
     this.view = {
-      cx: vw / 2, cy: menu / 2 + vh / 2, w: vw, h: vh, unit,
+      cx: vw / 2, cy, w: vw, h: vh, unit,
       // Nearest the camera a work is drawn D / (D - 1) bigger than on the axis.
       maxZoom: Math.max(2, (vh * SPHERE.closest) / ((unit * D) / (D - 1))),
     };
     this.zoomTo = clamp(this.zoomTo, SPHERE.minZoom, this.view.maxZoom);
     this.painter.resize(vw, vh);
   }
+
+  /** What a ring takes up on the screen at its first tilt, px at one px per work height. */
+  private ringBox() {
+    const D = this.far * this.radius, s = Math.sin(SPHERE.ringTilt), c = Math.cos(SPHERE.ringTilt);
+    let w = 0, top = 0, bottom = 0;
+    for (let a = 0; a < Math.PI * 2; a += 0.1) {
+      for (const y of [-0.5, 0.5]) {
+        const z = this.reach * Math.cos(a), near = 1 / (1 - (y * s + z * c) / D);
+        w = Math.max(w, 2 * this.reach * Math.sin(a) * near);
+        top = Math.min(top, (y * c - z * s) * near);
+        bottom = Math.max(bottom, (y * c - z * s) * near);
+      }
+    }
+    return { w, top, bottom };
+  }
+
+  /** From the camera to the middle, in radii: further from a small ring, whose works are big beside it. */
+  private get far() {
+    return this.shape === "ring" ? (SPHERE.distance * this.reach) / this.radius : SPHERE.distance;
+  }
+
+  private get maxPitch() { return this.shape === "ring" ? SPHERE.ringMaxPitch : SPHERE.maxPitch; }
 
   /** A flat rect on the screen as a pose. */
   private flat(r: ScreenRect, w: number, h: number): Pose {
@@ -425,7 +570,7 @@ export class SphereField {
   }
 
   /** From the camera to the globe's centre, px. */
-  private get dist() { return this.view.unit * this.zoom * this.radius * SPHERE.distance; }
+  private get dist() { return this.view.unit * this.zoom * this.radius * this.far; }
 
   private corner(p: Pose, t: Tile): Vec {
     const at = (i: 0 | 1 | 2) => p.c[i] - (p.x[i] * t.w) / 2 - (p.y[i] * t.h) / 2;
@@ -478,12 +623,19 @@ export class SphereField {
     return !this.revealed;
   }
 
+  /** Everyone is where they were going. */
+  private settle() {
+    this.gathering = null;
+    for (const t of this.leaving) this.release(t);
+    this.leaving = [];
+  }
+
   private step(dt: number) {
     const F = SPHERE;
 
     if (this.gathering !== null) {
       this.gathering += dt * 1000;
-      if (this.gathering >= F.gather + F.stagger) this.gathering = null;
+      if (this.gathering >= F.gather + F.stagger) this.settle();
     }
 
     const o = this.out;
@@ -525,12 +677,17 @@ export class SphereField {
       }
     } else if (!this.press && !this.out) {
       // Left alone it turns slowly, and holds still under a pointer about to click.
-      const rest = this.reduce || this.hovered ? 0 : F.spin;
+      // One on its own would spend half its time with its back turned: it sways instead.
+      const alone = this.tiles.length === 1;
+      if (alone) this.sway += dt;
+      const rest = this.reduce || this.hovered ? 0
+        : alone ? 1.2 * (0.4 * Math.sin(this.sway * 0.6) - near(this.yaw + this.tiles[0]!.lon))
+        : F.spin;
       const k = 1 - Math.exp(-F.friction * dt);
       this.vYaw += (rest - this.vYaw) * k;
       this.vPitch -= this.vPitch * k;
       this.yaw += this.vYaw * dt;
-      this.pitch = clamp(this.pitch + this.vPitch * dt, -F.maxPitch, F.maxPitch);
+      this.pitch = clamp(this.pitch + this.vPitch * dt, -this.maxPitch, this.maxPitch);
     }
   }
 
@@ -540,26 +697,35 @@ export class SphereField {
     const mine = o?.tile === tile;
     const { pose, nz } = this.onGlobe(tile, mine ? 1 : 1 + (F.spread - 1) * t);
     // Edge-on to the camera it is already as faint as the far side, so its turning over never shows.
-    const facing = nz - 1 / F.distance;
-    let alpha = mix(F.backOpacity, 1, smooth(0, 0.3, facing));
+    const facing = nz - 1 / this.far;
+    let alpha = mix(this.shape === "ring" ? F.ringBackOpacity : F.backOpacity, 1, smooth(0, 0.3, facing));
     let at = pose;
     if (mine) {
       at = this.blend(pose, o!.pose, t);
       alpha = mix(alpha, 1, Math.min(1, t * 4)) * o!.alpha;
     } else {
       alpha *= mix(1, F.openOpacity, Math.min(1, t * 1.25));
-      if (this.gathering !== null && tile.from) {
+      if (this.gathering !== null) {
         const k = easeInOut(clamp((this.gathering - tile.delay) / F.gather, 0, 1));
-        at = this.blend(tile.from, pose, k);
-        alpha = mix(1, alpha, k);
+        at = tile.from ? this.blend(tile.from, pose, k) : this.sized(pose, mix(0.6, 1, k));
+        // A new one waits for the others to make room.
+        alpha = tile.from ? mix(tile.fromAlpha, alpha, k) : alpha * smooth(0.4, 1, k);
       }
     }
     return { at, alpha, depth: mine ? 9 : nz, front: !o && facing > 0 };
   }
 
+  /** The same for a work on its way out. */
+  private sinking(tile: Tile): ReturnType<SphereField["drawn"]> {
+    const k = smooth(0, 0.45 * SPHERE.gather, this.gathering ?? Infinity);
+    return { at: this.sized(tile.from!, 1 - 0.4 * k), alpha: tile.fromAlpha * (1 - k), depth: -2, front: false };
+  }
+
   private render() {
     if (!this.live) return;
     const all = this.tiles.map((tile) => ({ tile, ...this.drawn(tile) }));
+    // The ones a filter took out shrink away behind the rest.
+    for (const tile of this.leaving) all.push({ tile, ...this.sinking(tile) });
 
     if (this.painter.ok) {
       all.sort((a, b) => a.depth - b.depth);
@@ -588,6 +754,12 @@ export class SphereField {
       // Works facing away take no clicks; the browser would find their backs.
       if (front !== tile.front) { tile.front = front; s.pointerEvents = front ? "" : "none"; }
     }
+  }
+
+  /** The same place, bigger or smaller. */
+  private sized(p: Pose, k: number): Pose {
+    const by = (v: Vec): Vec => [v[0] * k, v[1] * k, v[2] * k];
+    return { x: by(p.x), y: by(p.y), c: p.c };
   }
 
   private blend(a: Pose, b: Pose, k: number): Pose {
@@ -638,7 +810,7 @@ export class SphereField {
 
   /** Radians per px dragged, so the surface stays under the pointer. */
   private grip() {
-    const D = SPHERE.distance;
+    const D = this.far;
     return (D - 1) / D / (this.view.unit * this.zoom * this.radius);
   }
 
@@ -701,7 +873,7 @@ export class SphereField {
     // Two fingers turn it too, each its half.
     const k = this.grip() / this.pointers.size;
     this.yaw += (s.x - was.x) * k;
-    this.pitch = clamp(this.pitch - (s.y - was.y) * k, -SPHERE.maxPitch, SPHERE.maxPitch);
+    this.pitch = clamp(this.pitch - (s.y - was.y) * k, -this.maxPitch, this.maxPitch);
   };
 
   private onUp = (e: PointerEvent) => {
@@ -715,7 +887,8 @@ export class SphereField {
     }
     this.endPress();
     if (!p.moved) {
-      if (p.tile && e.type === "pointerup") this.onTap(p.tile.key);
+      // Not while the works are changing places: it would open whatever was passing.
+      if (p.tile && e.type === "pointerup" && this.gathering === null) this.onTap(p.tile.key);
       return;
     }
     const v = velocity(p.samples, e.timeStamp);
@@ -759,7 +932,7 @@ export class SphereField {
     if (!this.live || this.out || e.metaKey || e.ctrlKey || e.altKey) return;
     const turn = (yaw: number, pitch: number) => {
       const from = this.aim ?? { yaw: this.yaw, pitch: this.pitch };
-      this.aim = { yaw: from.yaw + yaw, pitch: clamp(from.pitch + pitch, -SPHERE.maxPitch, SPHERE.maxPitch) };
+      this.aim = { yaw: from.yaw + yaw, pitch: clamp(from.pitch + pitch, -this.maxPitch, this.maxPitch) };
     };
     if (e.key === "ArrowLeft") turn(0.4, 0);
     else if (e.key === "ArrowRight") turn(-0.4, 0);

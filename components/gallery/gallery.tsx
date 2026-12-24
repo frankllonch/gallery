@@ -11,7 +11,8 @@ import { SPHERE, SphereField, type ScreenRect } from "./sphere";
 import "./gallery.css";
 
 /**
- * The gallery. Three views of the same tiles:
+ * The gallery. Three views of the same tiles, of which the menu offers only
+ * the sphere for now (`VIEWS` in menu.tsx):
  *
  * - Float: every work drifting on a black canvas bigger than
  *   the screen. They bump into each other and never overlap; you can pick one
@@ -197,8 +198,8 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   };
 
   const set = (patch: Partial<MenuState>) => {
-    // Sorting or filtering is a way of looking through the works: it takes you to the grid.
-    if (patch.kind !== undefined || patch.year !== undefined || patch.avail !== undefined || patch.sort !== undefined) {
+    // The sphere rearranges itself around a filter or a sort. The float cannot, so there they take you to the grid.
+    if (view === "float" && (patch.kind !== undefined || patch.year !== undefined || patch.avail !== undefined || patch.sort !== undefined)) {
       patch = { ...patch, view: "grid" };
     }
     if (patch.view && patch.view !== view) {
@@ -242,7 +243,6 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   useLayoutEffect(() => {
     const stage = stageRef.current, world = gridRef.current;
     if (!stage || !world) return;
-    const field = fieldRef.current ??= new FloatField(stage, world, (slug) => onTapRef.current(slug));
     const first = flipFrom.current;
     flipFrom.current = null;
     const html = document.documentElement;
@@ -260,6 +260,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     }
 
     if (view === "float") {
+      const field = fieldRef.current ??= new FloatField(stage, world, (slug) => onTapRef.current(slug));
       html.classList.add("gal-floating");
       window.scrollTo(0, 0);
       field.place(
@@ -317,13 +318,13 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   }, [view]);
 
   // A filter change: in the float the filtered-out works sink and stop colliding.
-  // The sphere is made of the works that are let through, so it is rebuilt.
+  // The sphere is made of the works that are let through, so they move to their new places in it.
   useEffect(() => {
     fieldRef.current?.setActive(activeKeys);
     const keys = [...activeKeys].join();
     if (view !== "sphere" || onSphere.current === keys) return;
     onSphere.current = keys;
-    sphereRef.current?.place(sphereItems(), null);
+    sphereRef.current?.place(sphereItems(), "here");
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKeys, view]);
 
