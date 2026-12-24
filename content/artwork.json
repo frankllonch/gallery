@@ -30,6 +30,16 @@
   "artworks": [
     {
       "files": [
+        "laura-d44ee4.jpg"
+      ],
+      "title": "Laura",
+      "size": "45x45",
+      "year": 2026,
+      "type": "painting",
+      "sold": true
+    },
+    {
+      "files": [
         "Dream 14.mp4"
       ],
       "title": "Car guy saying hi",
