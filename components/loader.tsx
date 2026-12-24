@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { preload } from "react-dom";
+import { markIntroDone } from "@/lib/intro";
 
 /**
  * Intro loader, ported from the personal page: the car drives in, waves, and uncovers "frank" as it leaves.
@@ -100,6 +101,7 @@ export default function Loader() {
       window.setTimeout(() => {
         if (cancelled) return;
         setMounted(false);
+        markIntroDone();
       }, EXIT_MS);
     };
 

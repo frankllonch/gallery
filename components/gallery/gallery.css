@@ -495,6 +495,16 @@ html.gal-locked .gal.is-sphere .gal-menu {
   transform: translate(-50%, -50%);
 }
 
+/* With the head for a pointer (components/face.tsx) the name goes under it, or
+   over it near the bottom of the screen. */
+html.head-cursor .gal-cursor-label {
+  transform: translate(-50%, 3.9rem);
+}
+
+html.head-cursor .gal-cursor.is-low .gal-cursor-label {
+  transform: translate(-50%, calc(-100% - 3.6rem));
+}
+
 /* The arrow steps aside over a painting — but only once the script that
    replaces it is actually running. */
 .gal.has-cursor .gal-tile {

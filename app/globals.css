@@ -97,3 +97,33 @@ button {
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* The cursor is frank's head (components/face.tsx): a small WebGL canvas pinned
+   to the pointer. The arrow is hidden only while the head is showing. */
+.face {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 9000; /* over everything but the intro */
+  width: 5.75rem;
+  aspect-ratio: 9 / 11;
+  pointer-events: none;
+  will-change: transform;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+.face[data-live] {
+  opacity: 1;
+}
+
+html.head-cursor,
+html.head-cursor * {
+  cursor: none !important;
+}
+
+.face canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

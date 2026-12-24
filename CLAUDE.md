@@ -12,6 +12,7 @@ The gallery site (Next.js 16 App Router, React 19, Tailwind 4). The projects sit
 - `components/theme-toggle.tsx` — black tshirt (default) / white tshirt, ported from personal_page: `data-theme="light"` on <html>, kept in localStorage `tshirt`; the inks are `--ink`/`--sheet` in app/globals.css.
 - `components/scramble.tsx` — the hover scramble from personal_page, on all the visible text: put new text in `<Scramble text="…" />`. Reach and speed in `SCRAMBLE` at the top.
 - `components/loader.tsx` + `public/loader/` — the intro (the car uncovering "frank"), from personal_page. Rendered by app/page.tsx, not the layout, so other routes don't get it.
+- `components/face.tsx` + `public/head/` — the cursor: frank's head in 3D (own WebGL, no library), from personal_page, which has the script that builds it. Rendered by app/page.tsx, so /upload keeps the arrow; none on touch screens or under reduced motion. It waits for the intro (`lib/intro.ts`). While it shows, the work's name sits under it (`html.head-cursor` in gallery.css).
 - `components/shop/` — Stripe pieces (sold dot, buy block, `/api/sold`).
 - Type: IBM Plex Mono everywhere, self-hosted in public/fonts/plex-mono (Latin-1 cuts).
 - `/upload` (`components/admin/`, `app/api/admin/`, `lib/admin/`) — phone upload page; every save is a GitHub commit via the git-data API. Setup in UPLOAD.md. Entries can carry `"hidden": true`.

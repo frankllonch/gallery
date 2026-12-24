@@ -397,6 +397,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       const ease = reduce.matches ? 1 : 0.2;
       x += (targetX - x) * ease;
       y += (targetY - y) * ease;
+      cursor.classList.toggle("is-low", y > window.innerHeight - 90);
       cursor.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
       frame = Math.abs(targetX - x) > 0.1 || Math.abs(targetY - y) > 0.1 || active
         ? requestAnimationFrame(tick)

@@ -1,3 +1,4 @@
+import Face from "@/components/face";
 import Gallery from "@/components/gallery/gallery";
 import Loader from "@/components/loader";
 import { loadArtworks } from "@/lib/artwork";
@@ -17,6 +18,8 @@ export default async function GalleryPage() {
       </noscript>
       <Loader />
       <Gallery items={items} />
+      {/* The cursor. Here and not in the layout, so the upload page keeps the arrow. */}
+      <Face />
     </>
   );
 }
