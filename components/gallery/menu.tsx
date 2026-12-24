@@ -9,7 +9,7 @@ import ThemeToggle from "@/components/theme-toggle";
  * The menu over the gallery, all in the typewriter face. Two lines:
  *
  *   frank                                         White tshirt   GitHub   Personal page
- *   All · Paintings · Animations   Year   Availability   Sort   Size (grid only)
+ *   All · Paintings · Animations   Year   Availability   Sort (not on the sphere)   Size (grid only)
  *
  * On a phone the second line folds behind "Filter".
  */
@@ -139,12 +139,15 @@ export default function Menu(p: Props) {
           />
         )}
         <Choice label="Buy" options={AVAIL} value={p.avail} onPick={(avail) => p.set({ avail })} />
-        <Choice
-          label="Sort"
-          options={[{ key: "new", label: "Newest" }, { key: "old", label: "Oldest" }] as const}
-          value={p.sort}
-          onPick={(sort) => p.set({ sort })}
-        />
+        {/* A globe has no first and last, so there is nothing to sort on it. */}
+        {p.view !== "sphere" && (
+          <Choice
+            label="Sort"
+            options={[{ key: "new", label: "Newest" }, { key: "old", label: "Oldest" }] as const}
+            value={p.sort}
+            onPick={(sort) => p.set({ sort })}
+          />
+        )}
         {p.view === "grid" && (
           <Choice
             label="Size"
