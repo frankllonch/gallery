@@ -5,7 +5,9 @@
  * the same height, upright, never overlapping. The globe is as big as its
  * works need — more works, bigger globe — but the camera backs away to match,
  * so it always fills the same part of the screen; zooming in goes closer, and
- * a bigger globe can be zoomed further, down to the same size of work.
+ * a bigger globe can be zoomed further, down to the same size of work. Its
+ * shape never changes: the rings always reach the same latitude, north and
+ * south, and past it the globe is open, so no work is ever alone on a pole.
  *
  * With too few works for a sphere (a filter, say) they stand in one ring
  * instead. Filtering or sorting moves every work to its new place.
@@ -30,8 +32,10 @@ export const SPHERE = {
   /** The globe's radius on screen at zoom 1, as a share of the width / of the height under the menu. */
   fitW: 0.46,
   fitH: 0.45,
-  /** Space between works, in work heights. */
+  /** Least space between works, in work heights. */
   gap: 0.13,
+  /** The latitude the works reach, north and south, radians; past it the globe is open. */
+  edge: 1.02,
   /** Widest a work gets, in work heights; a wider one is drawn lower instead. */
   maxAspect: 1.7,
   /** Camera distance, in radii. Lower = more dramatic perspective. */
@@ -148,17 +152,23 @@ function layoutRing(widths: readonly number[]): Layout {
 }
 
 /**
- * The smallest sphere whose rings of latitude hold all the works. As far as
- * their widths allow, the first ones in the order are nearest the equator.
+ * The smallest sphere whose rings of latitude hold all the works. The rings are
+ * spread evenly from one open end to the other, as many as there is height for,
+ * so the outermost always end at `edge`. As far as their widths allow, the
+ * first works in the order are nearest the equator.
  */
 function layoutSphere(widths: readonly number[]): Layout {
   const g = SPHERE.gap;
   const byWidth = widths.map((_, i) => i).sort((a, b) => widths[b]! - widths[a]! || a - b);
 
-  for (let radius = 0.9; ; radius *= 1.01) {
-    const n = Math.max(1, Math.floor((Math.PI * radius) / (1 + g)));
+  // No smaller than the works' own area, which saves trying.
+  const area = widths.reduce((sum, w) => sum + w, 0);
+  for (let radius = Math.max(0.9, Math.sqrt(area / (4 * Math.PI * Math.sin(SPHERE.edge)))); ; radius *= 1.01) {
+    // Half the height of a work, as an angle, and the outermost ring's latitude.
+    const half = Math.atan(0.5 / radius), last = SPHERE.edge - half;
+    const n = 1 + Math.max(0, Math.floor((2 * last) / (2 * half + g / radius)));
     const rings = Array.from({ length: n }, (_, i) => {
-      const lat = ((n - 1) / 2 - i) * (Math.PI / n);
+      const lat = n > 1 ? last - (2 * last * i) / (n - 1) : 0;
       // Works are flat and upright, so a ring is tightest along their poleward edge.
       const room = 2 * Math.PI * Math.max(0, radius * Math.cos(lat) - 0.5 * Math.sin(Math.abs(lat)));
       return { lat, room, used: 0, items: [] as number[] };
@@ -180,9 +190,12 @@ function layoutSphere(widths: readonly number[]): Layout {
     if (!fits) continue;
 
     // Then bring the earlier works in towards the equator, trading places with
-    // later ones wherever that leaves neither ring crowded.
-    const spareAll = 1 - rings.reduce((s, r) => s + r.used, 0) / rings.reduce((s, r) => s + r.room, 0);
-    const roomy = (r: (typeof rings)[number], more: number) => r.used + more <= r.room * (1 - Math.min(spareAll, 0.1) / 2);
+    // later ones wherever that keeps both rings about as full as the rest.
+    const full = rings.reduce((s, r) => s + r.used, 0) / rings.reduce((s, r) => s + r.room, 0);
+    const even = (r: (typeof rings)[number], more: number) => {
+      const off = Math.abs((r.used + more) / r.room - full);
+      return r.used + more <= r.room && (off <= 0.03 || off <= Math.abs(r.used / r.room - full));
+    };
     for (let pass = 0, moved = true; moved && pass < 8; pass++) {
       moved = false;
       for (let a = 0; a < rings.length; a++) for (let b = a + 1; b < rings.length; b++) {
@@ -191,7 +204,7 @@ function layoutSphere(widths: readonly number[]): Layout {
         for (let x = 0; x < inner.items.length; x++) for (let y = 0; y < outer.items.length; y++) {
           const late = inner.items[x]!, early = outer.items[y]!;
           const d = widths[early]! - widths[late]!;
-          if (early > late || !roomy(inner, d) || !roomy(outer, -d)) continue;
+          if (early > late || !even(inner, d) || !even(outer, -d)) continue;
           inner.items[x] = early; outer.items[y] = late;
           inner.used += d; outer.used -= d;
           moved = true;
