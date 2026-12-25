@@ -23,6 +23,7 @@
  * is in front.
  */
 
+import { reportWorks } from "@/lib/intro";
 import { floatHeight, velocity, type FloatItem, type Sample } from "./float";
 import { SpherePainter, type Paint, type Vec } from "./sphere-paint";
 
@@ -305,7 +306,7 @@ export class SphereField {
     /** The work under the pointer changed; null for none. */
     private onHover: (el: HTMLElement | null) => void,
   ) {
-    this.painter = new SpherePainter(() => { if (this.live) { this.showCanvas(); this.render(); this.start(); } });
+    this.painter = new SpherePainter(() => { if (this.live) { this.showCanvas(); this.render(); this.start(); } }, reportWorks);
     this.reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     stage.addEventListener("pointerdown", this.onDown);
     stage.addEventListener("wheel", this.onWheel, { passive: false });
@@ -626,8 +627,8 @@ export class SphereField {
 
   /**
    * Whether the intro (components/loader.tsx) still hides the page. Nothing is
-   * drawn under it, so the car has the machine to itself; the globe sets off
-   * as the curtain lifts, with its pictures loaded meanwhile.
+   * drawn under it, so the drawing has the machine to itself; the globe sets off
+   * as the black clears, with its pictures loaded meanwhile.
    */
   private covered() {
     if (this.revealed) return false;

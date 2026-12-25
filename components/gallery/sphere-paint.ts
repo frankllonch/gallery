@@ -102,9 +102,14 @@ export class SpherePainter {
   private turn = 0;
   private els = new Map<string, HTMLElement>();
   private dead = false;
+  /** Works that have their picture, or never will. */
+  private settled = new Set<string>();
 
-  /** `onLost`: the graphics card took the canvas away (or gave it back). */
-  constructor(private onLost: () => void) {
+  /**
+   * `onLost`: the graphics card took the canvas away (or gave it back).
+   * `onProgress`: another work is ready to be seen, out of all asked for.
+   */
+  constructor(private onLost: () => void, private onProgress: (ready: number, total: number) => void) {
     this.canvas = document.createElement("canvas");
     this.canvas.className = "gal-sphere-canvas";
     this.canvas.setAttribute("aria-hidden", "true");
@@ -182,13 +187,27 @@ export class SpherePainter {
   load(els: ReadonlyMap<string, HTMLElement>) {
     for (const [key, el] of els) {
       this.els.set(key, el);
-      if (!this.gl || this.textures.has(key)) continue;
+      if (this.textures.has(key)) continue;
       const video = el.querySelector("video"), img = el.querySelector("img");
+      const settle = () => this.settle(key);
+      if (video) this.onVideoStuck(video, settle);
+      if (!this.gl) {
+        // The tiles themselves are shown: ready when the page has them.
+        if (video) {
+          if (video.readyState >= 2) settle();
+          else {
+            video.addEventListener("loadeddata", settle, { once: true });
+            video.preload = "auto";
+          }
+        } else if (img) void this.loaded(img).then(settle);
+        else settle();
+        continue;
+      }
       const t: Texture = { tex: null, since: 0, video, time: -1 };
       this.textures.set(key, t);
       if (video) {
         // A first frame to be going on with; while it plays, draw() keeps it up to date.
-        const first = () => this.queue(() => this.fromVideo(t, video));
+        const first = () => this.queue(() => { this.fromVideo(t, video); settle(); });
         if (video.readyState >= 2) first();
         else {
           video.addEventListener("loadeddata", first, { once: true });
@@ -196,22 +215,48 @@ export class SpherePainter {
         }
       } else if (img) {
         void this.picture(img).then(
-          (pic) => this.queue(() => { this.upload(t, pic); if (pic instanceof ImageBitmap) pic.close(); }),
-          () => undefined,
+          (pic) => this.queue(() => { this.upload(t, pic); if (pic instanceof ImageBitmap) pic.close(); settle(); }),
+          settle,
         );
-      }
+      } else settle();
     }
+    this.onProgress(this.settled.size, this.els.size);
+  }
+
+  private settle(key: string) {
+    if (this.dead || this.settled.has(key)) return;
+    this.settled.add(key);
+    this.onProgress(this.settled.size, this.els.size);
+  }
+
+  /**
+   * A video that fails, or that the browser will not fetch until it plays (a
+   * phone saving data), must not keep the intro waiting for its first frame.
+   */
+  private onVideoStuck(video: HTMLVideoElement, cb: () => void) {
+    if (video.error) { cb(); return; }
+    video.addEventListener("error", cb, { once: true });
+    const look = () => {
+      window.setTimeout(() => {
+        if (video.readyState < 2 && video.networkState === HTMLMediaElement.NETWORK_IDLE) cb();
+      }, 1000);
+    };
+    video.addEventListener("suspend", look);
+    look();
+  }
+
+  private async loaded(img: HTMLImageElement) {
+    img.loading = "eager";
+    if (img.complete) return;
+    await new Promise<void>((ok) => {
+      img.addEventListener("load", () => ok(), { once: true });
+      img.addEventListener("error", () => ok(), { once: true });
+    });
   }
 
   /** The picture the page already has, decoded off the main thread at the size we need. */
   private async picture(img: HTMLImageElement): Promise<ImageBitmap | HTMLImageElement> {
-    img.loading = "eager";
-    if (!img.complete) {
-      await new Promise<void>((ok) => {
-        img.addEventListener("load", () => ok(), { once: true });
-        img.addEventListener("error", () => ok(), { once: true });
-      });
-    }
+    await this.loaded(img);
     const resizeHeight = Math.min(texHeight(), img.naturalHeight);
     try {
       const blob = await (await fetch(img.currentSrc || img.src)).blob();
