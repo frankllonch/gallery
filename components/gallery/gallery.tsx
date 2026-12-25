@@ -24,7 +24,7 @@ import "./gallery.css";
  *   flies off it into the lightbox, and back onto it on closing.
  *
  * Switching flies each work from where it is to where it goes. The filters
- * (kind, year, for sale) apply to every view; the tiles are never unmounted,
+ * (kind, medium, year, for sale) apply to every view; the tiles are never unmounted,
  * a filtered-out work just sinks out, so the float keeps its arrangement.
  *
  * The lightbox, the pointer label and the shop pieces are as before: a work
@@ -123,9 +123,9 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   const onTapRef = useRef<(slug: string) => void>(() => undefined);
 
   const [menu, setMenu] = useState<MenuState>({
-    view: "sphere", kind: "all", year: null, avail: "all", sort: "new", density: DEFAULT_DENSITY,
+    view: "sphere", kind: "all", medium: "all", year: null, avail: "all", sort: "new", density: DEFAULT_DENSITY,
   });
-  const { view, kind, year, avail, sort, density } = menu;
+  const { view, kind, medium, year, avail, sort, density } = menu;
   const sold = useSold();
   const [hasCursor, setHasCursor] = useState(false);
   /** Whether the animations run. Off when the system asks for less motion. */
@@ -143,13 +143,14 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       .map((a, i) => ({ a, i }))
       .filter(({ a }) =>
         (kind === "all" || a.type === kind) &&
+        (medium === "all" || a.medium === medium) &&
         (year === null || a.year === year) &&
         (avail === "all" || (avail === "sale" ? isForSale(a, sold) : !isForSale(a, sold))));
     // Undated works go last either way; ties keep the order of artwork.json.
     const y = (a: Artwork) => a.year ?? (sort === "new" ? -Infinity : Infinity);
     list.sort((p, q) => (sort === "new" ? y(q.a) - y(p.a) : y(p.a) - y(q.a)) || p.i - q.i);
     return list.map(({ a }) => a);
-  }, [items, kind, year, avail, sort, sold]);
+  }, [items, kind, medium, year, avail, sort, sold]);
   const indexOf = useMemo(() => new Map(visible.map((a, i) => [a.slug, i])), [visible]);
   /** Every file of every visible work, in reading order — what the arrows step through. */
   const seq = useMemo<Position[]>(
@@ -199,7 +200,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
 
   const set = (patch: Partial<MenuState>) => {
     // The sphere rearranges itself around a filter or a sort. The float cannot, so there they take you to the grid.
-    if (view === "float" && (patch.kind !== undefined || patch.year !== undefined || patch.avail !== undefined || patch.sort !== undefined)) {
+    if (view === "float" && (patch.kind !== undefined || patch.medium !== undefined || patch.year !== undefined || patch.avail !== undefined || patch.sort !== undefined)) {
       patch = { ...patch, view: "grid" };
     }
     if (patch.view && patch.view !== view) {

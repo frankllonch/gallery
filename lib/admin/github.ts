@@ -72,6 +72,7 @@ export interface Entry {
   size?: string;
   year?: number;
   type?: string;
+  medium?: string;
   price?: number;
   buy?: string;
   sold?: boolean;

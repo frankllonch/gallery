@@ -29,6 +29,8 @@ export interface Media {
 }
 
 export type ArtworkType = "painting" | "animation";
+/** Made on a screen, or by hand on something real. */
+export type Medium = "digital" | "analog";
 
 export interface Artwork {
   /** Stable id for URLs and keys, derived from the first filename. */
@@ -40,6 +42,8 @@ export interface Artwork {
   readonly year?: number;
   /** What the filter groups by. Set in the JSON, else inferred from the files. */
   readonly type: ArtworkType;
+  /** Set in the JSON; left out, digital, as nearly all the works are. */
+  readonly medium: Medium;
   /** What the grid shows: always the first file. */
   readonly cover: Media;
   /** Every file in order, the cover included, for the lightbox. */
@@ -71,6 +75,7 @@ interface Entry {
   size?: unknown;
   year?: unknown;
   type?: unknown;
+  medium?: unknown;
   price?: unknown;
   buy?: unknown;
   sold?: unknown;
@@ -300,6 +305,8 @@ export async function loadArtworks(): Promise<Artwork[]> {
         ? typed
         : media.some((m) => m.kind === "video") ? "animation" : "painting";
 
+    const medium: Medium = str(entry.medium).toLowerCase() === "analog" ? "analog" : "digital";
+
     const sale = saleOf(entry, label);
     const year = typeof entry.year === "number" ? entry.year : Number.parseInt(str(entry.year), 10);
 
@@ -310,6 +317,7 @@ export async function loadArtworks(): Promise<Artwork[]> {
       size: str(entry.size) || undefined,
       year: Number.isFinite(year) ? year : undefined,
       type,
+      medium,
       cover: media[0]!,
       media,
       ...(sale && { sale }),

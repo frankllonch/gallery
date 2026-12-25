@@ -24,6 +24,7 @@ interface Fields {
   size?: unknown;
   year?: unknown;
   type?: unknown;
+  medium?: unknown;
   price?: unknown;
   buy?: unknown;
   sold?: unknown;
@@ -66,6 +67,10 @@ function apply(entry: Entry, f: Fields) {
 
   const type = text(f.type, 20);
   set("type", type === "painting" || type === "animation" ? type : undefined);
+
+  // Never blank: a page loaded before this field existed leaves it as it was.
+  const medium = text(f.medium, 20);
+  if (medium === "digital" || medium === "analog") set("medium", medium);
 
   const price = Number.parseFloat(String(f.price ?? "").replace(",", "."));
   set("price", Number.isFinite(price) && price > 0 ? Math.round(price * 100) / 100 : undefined);

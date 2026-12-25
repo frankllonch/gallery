@@ -9,7 +9,7 @@ import ThemeToggle from "@/components/theme-toggle";
  * The menu over the gallery, all in the typewriter face. Two lines:
  *
  *   frank                                         White tshirt   GitHub   Personal page
- *   All · Paintings · Animations   Year   Availability   Sort (not on the sphere)   Size (grid only)
+ *   All · Paintings · Animations   Medium   Year   Availability   Sort (not on the sphere)   Size (grid only)
  *
  * On a phone the second line folds behind "Filter".
  */
@@ -32,6 +32,7 @@ export const VIEWS: readonly { key: View; label: string }[] = [
 ];
 
 export type KindFilter = "all" | "painting" | "animation";
+export type MediumFilter = "all" | "digital" | "analog";
 export type Availability = "all" | "sale" | "unavailable";
 export type Sort = "new" | "old";
 
@@ -47,6 +48,11 @@ const KINDS: { key: KindFilter; label: string }[] = [
   { key: "painting", label: "Paintings" },
   { key: "animation", label: "Animations" },
 ];
+const MEDIUMS: { key: MediumFilter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "digital", label: "Digital" },
+  { key: "analog", label: "Analog" },
+];
 const AVAIL: { key: Availability; label: string }[] = [
   { key: "all", label: "Any" },
   { key: "sale", label: "For sale" },
@@ -56,6 +62,7 @@ const AVAIL: { key: Availability; label: string }[] = [
 export interface MenuState {
   view: View;
   kind: KindFilter;
+  medium: MediumFilter;
   year: number | null;
   avail: Availability;
   sort: Sort;
@@ -98,7 +105,7 @@ function Choice<T extends string | number | null>({
 
 export default function Menu(p: Props) {
   const [open, setOpen] = useState(false);
-  const filtered = p.kind !== "all" || p.year !== null || p.avail !== "all";
+  const filtered = p.kind !== "all" || p.medium !== "all" || p.year !== null || p.avail !== "all";
 
   return (
     <header className={`gal-menu${open ? " is-open" : ""}`} inert={p.inert}>
@@ -130,6 +137,7 @@ export default function Menu(p: Props) {
 
       <div className="gal-menu-row gal-menu-filters" id="gal-menu-filters">
         <Choice label="Show" options={KINDS} value={p.kind} onPick={(kind) => p.set({ kind })} />
+        <Choice label="Medium" options={MEDIUMS} value={p.medium} onPick={(medium) => p.set({ medium })} />
         {p.years.length > 1 && (
           <Choice
             label="Year"

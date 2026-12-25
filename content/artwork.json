@@ -14,6 +14,7 @@
     "year         a number, shown after the title                                            (optional)",
     "type         \"painting\" or \"animation\", for the filter. Left out, anything with a video",
     "             counts as an animation and everything else as a painting.                (optional)",
+    "medium       \"digital\" or \"analog\", for the filter. Left out, digital.                    (optional)",
     "",
     "SELLING AN ORIGINAL — add these three to the entry:",
     "price        whole euros, e.g. 450. Its presence is what puts the work up for sale.           (optional)",
@@ -34,7 +35,8 @@
       ],
       "title": "Gloomy guys",
       "year": 2026,
-      "type": "painting"
+      "type": "painting",
+      "medium": "digital"
     },
     {
       "files": [
@@ -44,6 +46,7 @@
       "size": "45x45",
       "year": 2026,
       "type": "painting",
+      "medium": "analog",
       "sold": true
     },
     {
@@ -53,7 +56,8 @@
       "title": "Car guy saying hi",
       "description": "",
       "size": "",
-      "year": 1943
+      "year": 1943,
+      "medium": "digital"
     },
     {
       "files": [
@@ -63,7 +67,8 @@
       "title": "Breasting competition",
       "description": "Breast drawing competition against my friend Bones.",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -72,7 +77,8 @@
       "title": "Lebannon brothers",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -81,7 +87,8 @@
       "title": "Untitled 27",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -90,7 +97,8 @@
       "title": "Untitled 28",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -99,7 +107,8 @@
       "title": "Untitled 6",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -108,7 +117,8 @@
       "title": "Untitled 7",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -117,7 +127,8 @@
       "title": "Untitled 29",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -126,7 +137,8 @@
       "title": "Untitled 8",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -135,7 +147,8 @@
       "title": "Untitled 9",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -144,7 +157,8 @@
       "title": "Untitled 10",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -153,7 +167,8 @@
       "title": "Untitled 11",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -162,7 +177,8 @@
       "title": "Horizon verd",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -171,7 +187,8 @@
       "title": "Josep",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -180,7 +197,8 @@
       "title": "Untitled 13",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -189,7 +207,8 @@
       "title": "Untitled 1",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -198,7 +217,8 @@
       "title": "Untitled 14",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -207,7 +227,8 @@
       "title": "Complete the square 1",
       "description": "Complete the square with my friend Bones. A minute each.",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -216,7 +237,8 @@
       "title": "Untitled 15",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -225,7 +247,8 @@
       "title": "Untitled 16",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -234,7 +257,8 @@
       "title": "Untitled 17",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -243,7 +267,8 @@
       "title": "Untitled 18",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -252,7 +277,8 @@
       "title": "Untitled 19",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -261,7 +287,8 @@
       "title": "Untitled 20",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -270,7 +297,8 @@
       "title": "Untitled 21",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -279,7 +307,8 @@
       "title": "Untitled 22",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -288,7 +317,8 @@
       "title": "Untitled 23",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -297,7 +327,8 @@
       "title": "Untitled 24",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     },
     {
       "files": [
@@ -307,7 +338,8 @@
       "description": "",
       "size": "",
       "year": 2025,
-      "type": "animation"
+      "type": "animation",
+      "medium": "digital"
     },
     {
       "files": [
@@ -316,7 +348,8 @@
       "title": "Untitled 30",
       "description": "",
       "size": "",
-      "year": 2026
+      "year": 2026,
+      "medium": "digital"
     }
   ]
 }

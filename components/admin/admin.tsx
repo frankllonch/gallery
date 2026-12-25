@@ -20,6 +20,7 @@ interface Entry {
   size?: string;
   year?: number;
   type?: string;
+  medium?: string;
   price?: number;
   buy?: string;
   sold?: boolean;
@@ -45,6 +46,7 @@ interface Draft {
   size: string;
   year: string;
   type: string;
+  medium: string;
   price: string;
   buy: string;
   sold: boolean;
@@ -71,7 +73,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 function emptyDraft(): Draft {
   return {
-    title: "", description: "", size: "", year: String(new Date().getFullYear()), type: "",
+    title: "", description: "", size: "", year: String(new Date().getFullYear()), type: "", medium: "digital",
     price: "", buy: "", sold: false, hidden: false, items: [],
   };
 }
@@ -84,6 +86,7 @@ function draftOf(e: Entry): Draft {
     size: e.size ?? "",
     year: e.year ? String(e.year) : "",
     type: e.type ?? "",
+    medium: e.medium === "analog" ? "analog" : "digital",
     price: e.price ? String(e.price) : "",
     buy: e.buy ?? "",
     sold: e.sold === true,
@@ -398,7 +401,7 @@ function Editor({
       }
       setBusy("Publishing…");
       const fields = {
-        title: d.title, description: d.description, size: d.size, year: d.year, type: d.type,
+        title: d.title, description: d.description, size: d.size, year: d.year, type: d.type, medium: d.medium,
         price: d.price, buy: d.buy, sold: d.sold, hidden: d.hidden,
       };
       const r = await post(isNew ? { op: "create", fields, files: names, add } : { op: "update", key: d.key, fields, files: names, add });
@@ -493,14 +496,23 @@ function Editor({
         <label>Size<input value={d.size} onChange={(e) => set("size", e.target.value)} placeholder="60 × 80 cm" maxLength={60} /></label>
         <label>Year<input value={d.year} onChange={(e) => set("year", e.target.value)} inputMode="numeric" maxLength={4} /></label>
       </div>
-      <label>
-        Type
-        <select value={d.type} onChange={(e) => set("type", e.target.value)}>
-          <option value="">Automatic (video = animation)</option>
-          <option value="painting">Painting</option>
-          <option value="animation">Animation</option>
-        </select>
-      </label>
+      <div className="adm-two">
+        <label>
+          Type
+          <select value={d.type} onChange={(e) => set("type", e.target.value)}>
+            <option value="">Automatic (video = animation)</option>
+            <option value="painting">Painting</option>
+            <option value="animation">Animation</option>
+          </select>
+        </label>
+        <label>
+          Digital / analog
+          <select value={d.medium} onChange={(e) => set("medium", e.target.value)}>
+            <option value="digital">Digital</option>
+            <option value="analog">Analog</option>
+          </select>
+        </label>
+      </div>
 
       <fieldset>
         <legend>Shop</legend>
