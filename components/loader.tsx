@@ -16,8 +16,8 @@ import { markIntroDone, onWorksLoaded } from "@/lib/intro";
 
 /** ms each drawing is held: 12 a second. */
 const STEP = 1000 / 12;
-/** The drawings he loops through, there and back. The rest are the throw. */
-const LOOP = 7;
+/** The drawings he loops through, there and back: frame_01 to frame_06. The rest, from frame_07, are the throw. */
+const LOOP = 6;
 /** Times he goes there and back, however fast the page loads. */
 const MIN_ROUNDS = 2;
 /** ms of black before the gallery shows. */
@@ -27,7 +27,7 @@ const EXIT = 450;
 /** ms without a single new work arriving before giving up on the missing ones: never trap the page. */
 const STALL = 20000;
 
-/** Steps in one round: 0 1 2 3 4 5 6 5 4 3 2 1. */
+/** Steps in one round, by file number: 1 2 3 4 5 6 5 4 3 2. */
 const ROUND = 2 * (LOOP - 1);
 
 /** Each drawing of the loop is shown on its own steps of the round, by CSS alone. */
