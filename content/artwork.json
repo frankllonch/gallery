@@ -30,6 +30,14 @@
   "artworks": [
     {
       "files": [
+        "gloomy-guys.png"
+      ],
+      "title": "Gloomy guys",
+      "year": 2026,
+      "type": "painting"
+    },
+    {
+      "files": [
         "laura-d44ee4.jpg"
       ],
       "title": "Laura",
