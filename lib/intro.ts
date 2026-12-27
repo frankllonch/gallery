@@ -35,18 +35,22 @@ export function reportWorks(ready: number, total: number) {
   window.dispatchEvent(new Event(WORKS));
 }
 
-/** Calls back once: when every work is ready, or when none has arrived for `stall` ms. */
-export function onWorksLoaded(stall: number, cb: () => void) {
+/**
+ * Follows the works as they come in: `progress` with the share that is ready,
+ * then `loaded`, once, when all are, or when none has arrived for `stall` ms.
+ */
+export function onWorks(stall: number, progress: (share: number) => void, loaded: () => void) {
   let timer = 0;
   const stop = () => {
     window.clearTimeout(timer);
     window.removeEventListener(WORKS, check);
   };
-  const finish = () => { stop(); cb(); };
+  const finish = () => { stop(); progress(1); loaded(); };
   const check = () => {
     window.clearTimeout(timer);
-    if (works.ready >= works.total) finish();
-    else timer = window.setTimeout(finish, stall);
+    if (works.ready >= works.total) { finish(); return; }
+    progress(works.ready / works.total);
+    timer = window.setTimeout(finish, stall);
   };
   window.addEventListener(WORKS, check);
   check();
