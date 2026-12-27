@@ -185,7 +185,7 @@ export default function Loader() {
   };
 
   // Seen through a sheet twice as wide as itself, solid on the left and faint
-  // on the right, which `fill` slides across.
+  // on the right with a clean edge between (frank wants no fade), which `fill` slides across.
   const word: CSSProperties = {
     marginTop: "min(1.5vh, 2.5vw)",
     padding: "0 0.1em",
@@ -194,8 +194,8 @@ export default function Loader() {
     fontSize: "min(6vh, 10vw)",
     lineHeight: 1.3,
     whiteSpace: "nowrap",
-    maskImage: `linear-gradient(90deg, #000 46%, rgba(0, 0, 0, ${FAINT}) 54%)`,
-    maskSize: "220% 100%",
+    maskImage: `linear-gradient(90deg, #000 50%, rgba(0, 0, 0, ${FAINT}) 50%)`,
+    maskSize: "200% 100%",
     maskRepeat: "no-repeat",
   };
 
