@@ -141,8 +141,11 @@ const world = {
 
 export type Settings = typeof presetLooks[PresetName] & typeof pointer & typeof world & { preset: PresetName; paused: boolean };
 
-/** Where the world opens: the `view` of Copy settings. The camera, degrees. */
-export const START = { x: 3.79, y: 17.49, z: 55.32, heading: 356.38, pitch: -3.57 };
+/**
+ * Where the world opens: the camera, degrees, as the `view` of Copy settings
+ * gives it. The direction frank sent, 45 further back, to take in the whole wall.
+ */
+export const START = { x: 9.6, y: 16.57, z: 100, heading: 354.37, pitch: -2.75 };
 /** What START was chosen for; with any of it changed, Home frames the works afresh. */
 export const isAsStarted = () =>
   (["formation", "globeX", "globeY", "globeZ", "radius", "workSize", "explode", "fov", "camera", "stature"] as const).every((k) => settings[k] === start[k]);

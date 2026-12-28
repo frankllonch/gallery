@@ -432,85 +432,52 @@ void main() {
 }`;
 
 /**
- * The hair: black spikes, blown by whirls that collapse. Three whirls sit on
- * the skull at a time. Each starts wide and low, turning the spikes round it;
- * then, like a wave function that is looked at, it narrows and pulls them
- * together into one tall twisted spike, which drops, and it starts again
- * somewhere else. HAIR: how many spikes, pieces along each and corners round it.
+ * The head: an open lattice, rings and uprights of thin black wire with the
+ * waves of the ground running over it. LATTICE: how many of each, pieces along
+ * a wire and corners round it.
  */
-const HAIR = { spikes: 190, pieces: 14, round: 4 } as const;
-const HAIR_VERT = `#version 300 es
+const LATTICE = { rings: 7, uprights: 12, pieces: 48, round: 5 } as const;
+const HEAD_VERT = `#version 300 es
 uniform mat4 uView;
-uniform vec3 uCam, uHead, uR, uU, uF, uDrag;
-uniform float uScale, uWild, uTime;
+uniform vec3 uCam, uHead, uR, uU, uF;
+uniform float uScale, uTime;
 out vec3 vNormal, vTo;
-const float SPIKES = ${HAIR.spikes}.0, PIECES = ${HAIR.pieces}.0;
-const vec3 CROWN = vec3(0.0, 0.88, -0.475); // right, up, ahead
-float chance(float n) { return fract(sin(n * 91.345 + 4.7) * 47453.545); }
-vec3 turn(vec3 v, vec3 k, float a) { return v * cos(a) + cross(k, v) * sin(a) + k * dot(k, v) * (1.0 - cos(a)); }
-/** A direction this far from the crown, that way round it. */
-vec3 onSkull(float off, float round_) {
-  vec3 x = vec3(1.0, 0.0, 0.0), z = cross(x, CROWN);
-  return CROWN * cos(off) + (x * cos(round_) + z * sin(round_)) * sin(off);
+const float PI = 3.14159265;
+/** The head's surface: that far down from the top and that way round, 0 to 1. */
+vec3 surface(vec2 q) {
+  float a = q.x * PI, b = q.y * 2.0 * PI;
+  float wave = sin(3.0 * b + uTime * 1.3) * sin(a * 4.0 - uTime * 1.9) + 0.6 * sin(2.0 * b - a * 3.0 + uTime * 0.8);
+  // The chin is narrower than the skull.
+  float wide = mix(1.0, 0.74, smoothstep(0.45, 1.0, q.x));
+  vec3 p = vec3(sin(a) * cos(b) * wide, cos(a), sin(a) * sin(b) * wide) * vec3(0.07, 0.098, 0.082);
+  return p * (1.0 + 0.09 * wave * sin(a));
 }
-vec3 axis[3];
-vec3 whirl[3]; // width, height, how far collapsed
-vec3 root;
-float reach, id;
-void grow() {
-  float share = (id + 0.5) / SPIKES;
-  root = onSkull(acos(1.0 - share * 1.12), id * 2.3999632);
-  float own = chance(id);
-  reach = 0.09 + 0.13 * own + 0.035 * sin(uTime * (2.0 + 3.0 * own) + id);
-  for (int j = 0; j < 3; j++) {
-    float beat = uTime / (2.9 + 0.7 * float(j)) + float(j) * 0.37, c = fract(beat), n = floor(beat) * 3.0 + float(j);
-    axis[j] = onSkull(1.15 * sqrt(chance(n)), 6.2831853 * chance(n + 0.5));
-    float fall = smoothstep(0.25, 0.8, c), there = smoothstep(0.0, 0.25, c) * (1.0 - smoothstep(0.9, 1.0, c));
-    whirl[j] = vec3(mix(0.95, 0.4, fall), there * mix(0.2, 0.85, fall * fall), fall);
-  }
-}
-vec3 spike(float u) {
-  vec3 way = root;
-  float l = reach;
-  vec3 held = vec3(0.0);
-  for (int j = 0; j < 3; j++) {
-    float off = acos(clamp(dot(root, axis[j]), -1.0, 1.0)) / whirl[j].x;
-    held[j] = exp(-off * off);
-    l += whirl[j].y * held[j];
-    way = mix(way, axis[j], held[j] * whirl[j].z * 0.75 * step(0.001, whirl[j].y));
-  }
-  l *= uWild;
-  vec3 p = root * vec3(0.078, 0.088, 0.09) + normalize(way) * l * u;
-  // A ripple running out to the tip.
-  p += cross(way, vec3(0.3, 0.2, 0.9)) * sin(u * 7.0 - uTime * 5.0 + id * 1.7) * 0.05 * l * u;
-  // Twisted round each whirl, more towards the tip, one way and the other.
-  for (int j = 0; j < 3; j++) {
-    float hold = held[j] * min(1.0, whirl[j].y * 7.0);
-    p = turn(p, axis[j], (j == 1 ? -1.0 : 1.0) * hold * u * (1.5 + 1.7 * whirl[j].z + 0.5 * sin(uTime * 2.3 + float(j))));
-  }
-  return (uR * p.x + uU * p.y + uF * p.z) * uScale + uDrag * u * u * min(1.4, l * 3.2);
+vec3 wire(int id, float u) {
+  return id < ${LATTICE.rings}
+    ? surface(vec2(float(id + 1) / ${LATTICE.rings + 1}.0, u))
+    : surface(vec2(u, float(id - ${LATTICE.rings}) / ${LATTICE.uprights}.0));
 }
 void main() {
   int quad = gl_VertexID / 6, k = gl_VertexID % 6;
-  int round_ = quad % ${HAIR.round}, piece = (quad / ${HAIR.round}) % ${HAIR.pieces};
-  id = float(quad / ${HAIR.round * HAIR.pieces});
-  float u = float(piece + ((k == 1 || k == 3 || k == 4) ? 1 : 0)) / PIECES;
-  float a = float(round_ + ((k == 2 || k == 4 || k == 5) ? 1 : 0)) * 6.2831853 / ${HAIR.round}.0;
-  grow();
-  vec3 p = spike(u), y = normalize(spike(u + 0.02) - spike(u - 0.02) + vec3(0.0, 1e-6, 0.0));
-  vec3 x = normalize(cross(y, abs(y.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), z = cross(x, y);
-  vNormal = x * cos(a) + z * sin(a);
-  p += uHead - uCam + vNormal * uScale * (0.015 + 0.011 * chance(id + 0.3)) * pow(1.0 - u, 0.8);
+  int round_ = quad % ${LATTICE.round}, piece = (quad / ${LATTICE.round}) % ${LATTICE.pieces}, id = quad / ${LATTICE.round * LATTICE.pieces};
+  float u = float(piece + ((k == 1 || k == 3 || k == 4) ? 1 : 0)) / ${LATTICE.pieces}.0;
+  float a = float(round_ + ((k == 2 || k == 4 || k == 5) ? 1 : 0)) * 2.0 * PI / ${LATTICE.round}.0;
+  vec3 p = wire(id, u), y = normalize(wire(id, u + 0.01) - wire(id, u - 0.01));
+  vec3 z = normalize(p - y * dot(p, y)), x = cross(y, z);
+  vec3 n = x * cos(a) + z * sin(a);
+  p += n * 0.0052;
+  vNormal = uR * n.x + uU * n.y + uF * n.z;
+  p = uHead - uCam + (uR * p.x + uU * p.y + uF * p.z) * uScale;
   vTo = -p;
   gl_Position = uView * vec4(p, 1.0);
 }`;
-const HAIR_FRAG = `#version 300 es
+const HEAD_FRAG = `#version 300 es
 precision highp float;
 ${FINISH}
 ${SKIN}
 in vec3 vNormal, vTo;
 out vec4 color;
-void main() { color = vec4(skin(normalize(vNormal), normalize(vTo), length(vTo)) * 0.6, 1.0); }`;
+void main() { color = vec4(skin(normalize(vNormal), normalize(vTo), length(vTo)), 1.0); }`;
 
 /* ------------------------------------------------------------- painter */
 
@@ -569,7 +536,7 @@ export class WorldPainter {
   private ground: Program | null = null;
   private work: Program | null = null;
   private figure: Program | null = null;
-  private hair: Program | null = null;
+  private head: Program | null = null;
   /** Vertices along one side of the mesh the index was made for. */
   private side = 0;
   private textures = new Map<string, Texture>();
@@ -632,8 +599,8 @@ export class WorldPainter {
     this.ground = program(gl, GROUND_VERT, GROUND_FRAG);
     this.work = program(gl, WORK_VERT, WORK_FRAG);
     this.figure = program(gl, BODY_VERT, BODY_FRAG);
-    this.hair = program(gl, HAIR_VERT, HAIR_FRAG);
-    if (!this.sky || !this.ground || !this.work || !this.figure || !this.hair) return;
+    this.head = program(gl, HEAD_VERT, HEAD_FRAG);
+    if (!this.sky || !this.ground || !this.work || !this.figure || !this.head) return;
     // Every vertex is worked out from its number; only the mesh has an index.
     gl.bindVertexArray(gl.createVertexArray());
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
@@ -929,16 +896,16 @@ export class WorldPainter {
     return this.works(you ? list.filter(before) : list, ready, scene, now) || behind;
   }
 
-  /** The figure: its hair first, then the body, whose edges are blended over it. */
+  /** The figure: its head first, then the body, whose edges are blended over it. */
   private you({ bones, head, scale }: Figure, eye: Eye, ready: Ready, high: Vec) {
     const gl = this.gl!;
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
-    const h = ready(this.hair!);
+    const h = ready(this.head!);
     h.three("uColorHigh", high);
-    h.three("uHead", head.at); h.three("uR", head.r); h.three("uU", head.u); h.three("uF", head.f); h.three("uDrag", head.drag);
-    h.one("uScale", scale); h.one("uWild", head.wild); h.one("uTime", head.clock);
-    gl.drawArrays(gl.TRIANGLES, 0, HAIR.spikes * HAIR.pieces * HAIR.round * 6);
+    h.three("uHead", head.at); h.three("uR", head.r); h.three("uU", head.u); h.three("uF", head.f);
+    h.one("uScale", scale); h.one("uTime", head.clock);
+    gl.drawArrays(gl.TRIANGLES, 0, (LATTICE.rings + LATTICE.uprights) * LATTICE.pieces * LATTICE.round * 6);
 
     const b = ready(this.figure!), some = bones.slice(0, LIMBS);
     const A = new Float32Array(LIMBS * 4), B = new Float32Array(LIMBS * 4), side = new Float32Array(LIMBS * 4), flesh = new Float32Array(LIMBS * 2);

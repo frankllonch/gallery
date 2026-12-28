@@ -7,7 +7,7 @@
  * measured in distance, so they never slide.
  *
  * world.ts moves it; world-paint.ts draws the `bones`, melted into each other,
- * and the hair, which grows from `head`.
+ * with an open lattice for a head.
  */
 
 import type { Vec } from "./world-paint";
@@ -33,15 +33,8 @@ export const BODY = {
  */
 export interface Bone { a: Vec; b: Vec; ra: number; rb: number; side: Vec; flat: number; belly: number; melt: number }
 
-/** What the hair hangs on: the skull and its own directions, right, up and ahead. */
-export interface Head {
-  at: Vec; r: Vec; u: Vec; f: Vec;
-  /** What moving does to the tips, units. */
-  drag: Vec;
-  /** How big it gets, about 1. */
-  wild: number;
-  clock: number;
-}
+/** Its middle and its own directions, right, up and ahead. */
+export interface Head { at: Vec; r: Vec; u: Vec; f: Vec; clock: number }
 
 /** All there is to draw. `scale`: units to one of BODY's. */
 export interface Figure { bones: readonly Bone[]; head: Head; scale: number }
@@ -58,7 +51,7 @@ export interface Motion {
   grounded: boolean;
   sitting: boolean;
   stature: number;
-  /** The hair keeps still (reduced motion). */
+  /** The head's waves keep still (reduced motion). */
   calm: boolean;
   ground: (x: number, z: number) => number;
 }
@@ -95,9 +88,6 @@ export class Body {
   private clock = 0;
   /** Its own height over uneven ground, following softly. */
   private level: number | null = null;
-  /** A point trailing behind the head: what is between them blows the hair. */
-  private wake: Vec | null = null;
-  private wild = 1;
 
   constructor(sitting: boolean) { this.sit = sitting ? 1 : 0; }
 
@@ -197,7 +187,6 @@ export class Body {
     const neck = from(chest, top, 0, 0.13, 0), look = tip(this.lean * 0.35, this.bank * 0.5, 0);
     const head = from(neck, look, 0, 0.17, 0.025);
     bone(chest, from(neck, top, 0, 0.04, 0), 0.07, 0.048, top.f, 1, 0, 0.08);
-    bone(from(head, look, 0, -0.035, 0.012), from(head, look, 0, 0.045, -0.008), 0.076, 0.1, look.r, 0.84, 0, 0.045);
 
     /* arms */
     [-1, 1].forEach((k, i) => {
@@ -224,12 +213,6 @@ export class Body {
       bone(arm.end, on, 0.033, 0.026, top.r, 0.8, 0, 0.035);
     });
 
-    /* hair */
-    if (!this.wake || m.calm || size(sub(head, this.wake)) > 6 * s) this.wake = head;
-    this.wake = mixVec(this.wake, head, ease(7));
-    const blown = sub(this.wake, head), much = size(blown), most = 0.55 * s;
-    const drag = add([0, 0, 0], blown, much > 0 ? (most * Math.tanh((0.7 * much) / most)) / much : 0);
-    this.wild += (0.85 + 0.25 * run + 0.35 * Math.max(sit, this.air) - this.wild) * ease(3);
-    return { bones, scale: s, head: { at: from(head, look, 0, 0.032, 0), ...look, drag, wild: this.wild, clock: m.calm ? 5.2 : t } };
+    return { bones, scale: s, head: { at: head, ...look, clock: m.calm ? 5.2 : t } };
   }
 }
