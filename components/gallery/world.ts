@@ -58,7 +58,7 @@ export const WORLD = {
   /** The point it looks at, in statures over the feet: over the shoulder, so what is ahead stays in view. */
   aim: 1.15,
   /** Seconds sitting on the ground before lifting off, and how fast it lifts. */
-  gather0: 0.6,
+  settle: 0.6,
   lift: 9,
   /** How close to the ground you can fly. */
   clearance: 0.6,
@@ -73,6 +73,20 @@ export const WORLD = {
   arrive: 3200,
   /** ms: a work's flight to the lightbox, and back. */
   dive: 1100,
+  /**
+   * From one open work to the next, through the world: how eagerly the camera
+   * goes (it is there in about 7 / `rush` seconds), ms the last work takes to go
+   * back to its place, ms until the next one leaves its own and until it lands,
+   * the share of the height it has when you stand before it, how far you swing
+   * out on the way, as a share of the distance, and how much wider the view gets.
+   */
+  rush: 5.6,
+  homeward: 620,
+  wait: 560,
+  pickup: 760,
+  stand: 0.42,
+  swing: 0.3,
+  rushWide: 0.3,
   /** ms: the works moving into place, and how much later than the first the last one sets off. */
   gather: 1100,
   stagger: 450,
@@ -108,6 +122,9 @@ interface Tile {
   soft: number;
   video: HTMLVideoElement | null;
 }
+
+/** A work off its place: where on the screen it goes to or comes from, and how far that way it is. */
+interface Away { tile: Tile; rect: ScreenRect; alpha: number; t: number; t0: number; clock: number }
 
 interface Drawn { tile: Tile; at: Pose; alpha: number; near: number; live: boolean }
 
@@ -231,7 +248,16 @@ export class World {
   private gathering: number | null = null;
 
   /** The work out of the world: `t` is 0 in its place, 1 in the lightbox. */
-  private out: { tile: Tile; pose: Pose; alpha: number; alphaTo: number; t: number; t0: number; to: 0 | 1; clock: number; done?: () => void } | null = null;
+  private out: Away & { alphaTo: number; to: 0 | 1; wait: number; ms: number; done?: () => void } | null = null;
+  /** Works on their way home while you travel to the next one. */
+  private homing: Away[] = [];
+  /**
+   * You, on your way to stand before a work, on a spring so that it can change
+   * its mind mid-way. `at` and `vel` are along the axes, or round the works
+   * (angle, height, distance) when they make a closed shape. `side`: which
+   * side of a flat work you are on.
+   */
+  private trip: { tile: Tile; round: boolean; side: 1 | -1; at: Vec; vel: Vec; look: [number, number]; vLook: [number, number]; rush: number } | null = null;
 
   private pointers = new Map<number, Sample>();
   private press: { samples: Sample[]; sx: number; sy: number; tile: Tile | null; globe: boolean; moved: boolean; pinch: number } | null = null;
@@ -330,6 +356,8 @@ export class World {
     this.byKey = new Map(this.tiles.map((t) => [t.key, t]));
     this.gathering = moving ? 0 : null;
     this.out = null;
+    this.homing = [];
+    this.trip = null;
     this.focused = null;
     this.setHovered(null);
     this.painter.load(new Map(items.map((it) => [it.key, it.el])));
@@ -355,6 +383,8 @@ export class World {
     this.stage.classList.remove("is-painted", "is-over");
     this.painter.canvas.remove();
     this.out = null;
+    this.homing = [];
+    this.trip = null;
     this.glide = null;
     this.setHovered(null);
     this.endPress();
@@ -413,10 +443,17 @@ export class World {
     return { pose: { c, x: times(x, s * t.wide), y: times(y, s * t.high) }, normal: cross(x, y) };
   }
 
+  private away(tile: Tile): Away | undefined {
+    return this.out?.tile === tile ? this.out : this.homing.find((h) => h.tile === tile);
+  }
+
+  /** How far the world has made way for an open work, 0 to 1. */
+  private opened() { return Math.max(this.out?.t ?? 0, ...this.homing.map((h) => h.t)); }
+
   /** Where a work is now and how visible. */
   private see(tile: Tile): Drawn {
-    const o = this.out, t = o?.t ?? 0, mine = o?.tile === tile;
-    const { pose, normal } = this.inPlace(tile, mine ? 1 : 1 + (WORLD.spread - 1) * t);
+    const o = this.away(tile), t = this.opened(), mine = !!o;
+    const { pose, normal } = this.inPlace(tile, 1 + (WORLD.spread - 1) * (o ? 0 : t));
     const to = sub(this.pos, pose.c), facing = dot(normal, to) / (size(to) || 1);
     // From behind, a picture is turned round: nobody should see it mirrored.
     if (facing < 0) pose.x = times(pose.x, -1);
@@ -431,8 +468,8 @@ export class World {
     }
     let at = pose;
     if (mine) {
-      at = blend(pose, o!.pose, t);
-      alpha = mix(alpha, 1, Math.min(1, t * 4)) * o!.alpha;
+      at = blend(pose, this.flat(o.rect, tile), o.t);
+      alpha = mix(alpha, 1, Math.min(1, o.t * 4)) * o.alpha;
     } else {
       alpha *= mix(1, WORLD.openOpacity, Math.min(1, t * 1.25));
       if (this.gathering !== null) {
@@ -442,7 +479,7 @@ export class World {
         alpha = tile.from ? mix(tile.fromAlpha, alpha, k) : alpha * smooth(0.4, 1, k);
       }
     }
-    return { tile, at, alpha, near: mine && t > 0 ? -1 : size(sub(this.pos, at.c)), live: !o && front && alpha > 0.05 };
+    return { tile, at, alpha, near: o && o.t > 0 ? -1 : size(sub(this.pos, at.c)), live: !this.out && front && alpha > 0.05 };
   }
 
   /** The same for a work on its way out. */
@@ -454,7 +491,10 @@ export class World {
 
   /* ------------------------------------------------- opening a work */
 
-  /** Fly a work to `rect`, where the lightbox draws it. `done` runs as it lands. */
+  /**
+   * Fly a work to `rect`, where the lightbox draws it. `done` runs as it lands.
+   * With another work open, that one goes home and you travel to this one first.
+   */
   open(key: string, rect: ScreenRect, done: () => void) {
     const tile = this.byKey.get(key);
     if (!tile) { done(); return; }
@@ -467,10 +507,106 @@ export class World {
     this.throwTurn = [0, 0, 0];
     this.setHovered(null);
     this.hover.over = false;
-    const t = this.reduce ? 1 : this.out?.tile === tile ? this.out.t : 0;
-    this.out = { tile, pose: this.flat(rect, tile), alpha: 1, alphaTo: 1, t, t0: t, to: 1, clock: 0, done };
+    const o = this.out;
+    if (o?.tile === tile && o.to === 1 && o.t < 1) { o.rect = rect; o.done = done; return; } // on its way already
+    const hop = !!o && o.to === 1 && o.tile !== tile && !this.reduce;
+    const back = this.homing.find((h) => h.tile === tile); // the one just left, wanted again
+    if (hop) {
+      if (o.t > 0) this.homing.push({ ...o, alpha: 1, t0: o.t, clock: 0 });
+      this.setOff(tile);
+    } else this.trip = null;
+    this.homing = hop ? this.homing.filter((h) => h !== back) : [];
+    const t = this.reduce ? 1 : o?.tile === tile ? o.t : back?.t ?? 0;
+    this.out = { tile, rect, alpha: 1, alphaTo: 1, t, t0: t, to: 1, clock: 0, wait: hop ? WORLD.wait : 0, ms: hop ? WORLD.pickup : WORLD.dive, done };
     this.start();
   }
+
+  /**
+   * The open work is about to be left for another: show ours again, exactly
+   * where the lightbox has it, with the film at the same frame.
+   */
+  leave(rect: ScreenRect | null, video?: HTMLVideoElement) {
+    const o = this.out;
+    if (!o) return;
+    if (rect) o.rect = rect;
+    if (video) this.painter.borrow(o.tile.key, video);
+    o.alpha = o.alphaTo = 1;
+  }
+
+  /** Where to stand to see a work, and which way to look: along the axes, or round the works. */
+  private before(tile: Tile, round: boolean, side: number): { at: Vec; look: [number, number] } {
+    const { pose, normal } = this.inPlace(tile, 1), n = times(normal, side), e = this.eye();
+    const tan = Math.tan((settings.fov * Math.PI) / 360);
+    const free = Math.max(0.3, (e.w - this.inset) / e.h);
+    const d = Math.max(
+      size(pose.y) / (2 * tan * WORLD.stand), size(pose.x) / (2 * tan * free * WORLD.stand * 1.5),
+      settings.third ? this.arm * 1.4 : 1,
+    );
+    const at = add(pose.c, n, d);
+    if (settings.solid) at[1] = Math.max(at[1], settings.amp + 1.2);
+    const to = sub(pose.c, at);
+    return { at: round ? this.polar(at) : at, look: [Math.atan2(to[0], -to[2]), Math.atan2(to[1], Math.hypot(to[0], to[2]))] };
+  }
+
+  private polar(p: Vec): Vec {
+    const v = sub(p, this.middle());
+    return [Math.atan2(v[0], v[2]), v[1], Math.hypot(v[0], v[2])];
+  }
+
+  private setOff(tile: Tile) {
+    const round = this.layout.closed, t = this.trip;
+    // The figure goes flying: from the ground the works are mostly out of reach.
+    if (settings.walk) change({ walk: false });
+    this.walking = false;
+    this.grounded = false;
+    this.launch = 0;
+    const { pose, normal } = this.inPlace(tile, 1);
+    const side = !round && dot(normal, sub(this.pos, pose.c)) < 0 ? -1 : 1;
+    if (t && t.round === round) { t.tile = tile; t.side = side; return; }
+    this.trip = { tile, round, side, at: round ? this.polar(this.pos) : [...this.pos], vel: [0, 0, 0], look: [this.yaw, this.pitch], vLook: [0, 0], rush: 0 };
+  }
+
+  /** You, on your way to a work. */
+  private journey(dt: number) {
+    const t = this.trip!, w = WORLD.rush;
+    const to = this.before(t.tile, t.round, t.side), gap = sub(to.at, t.at);
+    if (t.round) gap[0] = near(gap[0]);
+    // Swing out on the way, the more the further there is to go, so as not to go through the works.
+    if (t.round) gap[2] += Math.min(30, Math.abs(gap[0]) * to.at[2] * WORLD.swing);
+    else {
+      const n = times(this.inPlace(t.tile, 1).normal, t.side);
+      const across = size(add(gap, n, -dot(gap, n)));
+      for (const i of [0, 1, 2]) gap[i]! += n[i]! * Math.min(30, across * WORLD.swing);
+    }
+    // A spring that arrives without overshooting, worked out exactly, whatever the frame rate.
+    const f = Math.exp(-w * dt);
+    const spring = (gap: number, v: number): [number, number] => {
+      const b = v - w * gap;
+      return [gap + (-gap + b * dt) * f, (v - w * b * dt) * f];
+    };
+    const was = this.pos;
+    for (const i of [0, 1, 2]) { const [d, v] = spring(gap[i]!, t.vel[i]!); t.at[i]! += d; t.vel[i] = v; }
+    for (const i of [0, 1]) { const [d, v] = spring(near(to.look[i]! - t.look[i]!), t.vLook[i]!); t.look[i]! += d; t.vLook[i] = v; }
+    if (t.round) {
+      const c = this.middle(), [a, y, r] = t.at;
+      this.pos = [c[0] + Math.sin(a) * r, c[1] + y, c[2] + Math.cos(a) * r];
+    } else this.pos = [...t.at];
+    if (settings.solid) this.pos[1] = Math.max(this.pos[1], this.ground(this.pos[0], this.pos[2]) + 0.35);
+    this.yaw = t.look[0];
+    this.pitch = clamp(t.look[1], -1.55, 1.55);
+
+    const v = times(sub(this.pos, was), 1 / dt), pace = size(v);
+    t.rush += (Math.min(1, pace / 45) - t.rush) * (1 - Math.exp(-9 * dt));
+    // The figure flies along, facing where it is going until it is there.
+    this.carry();
+    const going = Math.hypot(v[0], v[2]) > 5 ? Math.atan2(v[0], -v[2]) : this.yaw, before = this.facing;
+    this.facing += near(going - this.facing) * (1 - Math.exp(-7 * dt));
+    this.pose(dt, times(v, Math.min(1, 24 / (pace || 1))), false, near(this.facing - before) / dt);
+    if (pace < 0.02 && size(gap) < 0.02 && t.rush < 0.01) this.trip = null;
+  }
+
+  /** You take over: no more travelling. */
+  private stay() { this.trip = null; this.glide = null; }
 
   /** The lightbox shows the work now: ours, underneath it, can go. */
   handOver() {
@@ -490,11 +626,11 @@ export class World {
     const prev = this.out;
     // The others are all but invisible: turn the globe behind the scenes.
     if (prev?.tile !== tile) this.present(tile, 1);
-    const pose = rect ? this.flat(rect, tile) : prev?.pose;
-    if (!pose) return;
+    const from = rect ?? prev?.rect;
+    if (!from) return;
     const t = this.reduce ? 0 : rect ? 1 : prev?.t ?? 1;
     if (video) this.painter.borrow(key, video);
-    this.out = { tile, pose, alpha: 1, alphaTo: 1, t, t0: t, to: 0, clock: 0 };
+    this.out = { tile, rect: from, alpha: 1, alphaTo: 1, t, t0: t, to: 0, clock: 0, wait: 0, ms: WORLD.dive };
     this.start();
   }
 
@@ -529,7 +665,7 @@ export class World {
       right: [cy, 0, sy],
       up: [-sy * sp, cp, cy * sp],
       ahead: [sy * cp, sp, -cy * cp],
-      tan: Math.tan((settings.fov * Math.PI) / 360),
+      tan: Math.tan((settings.fov * Math.PI) / 360) * (1 + (this.trip?.rush ?? 0) * WORLD.rushWide),
       w, h, cx: (w - this.insetNow) / 2, cy: h / 2,
     };
   }
@@ -579,6 +715,7 @@ export class World {
 
   private glideTo(to: [Vec, number, number], ms: number) {
     if (this.out) return;
+    this.trip = null;
     this.vel = [0, 0, 0];
     this.vYaw = this.vPitch = 0;
     to[1] = this.yaw + near(to[1] - this.yaw);
@@ -588,7 +725,7 @@ export class World {
 
   /** Hold a direction down, or let it go: the panel's buttons and the phone's pad. */
   push(id: string, way: Push | null) {
-    if (way) { this.held.set(id, way); this.glide = null; } else this.held.delete(id);
+    if (way) { this.held.set(id, way); this.stay(); } else this.held.delete(id);
   }
 
   private letGo = () => { this.held.clear(); this.shift = false; };
@@ -637,7 +774,7 @@ export class World {
     this.onFrame?.();
     // A work is open and everything has settled: nothing moves until it closes.
     const o = this.out;
-    if (o && o.to === 1 && o.t === 1 && o.alpha === o.alphaTo && !this.waiting) {
+    if (o && o.to === 1 && o.t === 1 && o.alpha === o.alphaTo && !this.trip && !this.homing.length && !this.waiting) {
       cancelAnimationFrame(this.frame);
       this.frame = 0;
     }
@@ -702,11 +839,18 @@ export class World {
       if (this.gathering >= W.gather + W.stagger) this.settle();
     }
 
+    for (const h of this.homing) {
+      h.clock += dt * 1000;
+      h.t = h.t0 * (1 - easeInOut(Math.min(1, h.clock / W.homeward)));
+    }
+    this.homing = this.homing.filter((h) => h.clock < W.homeward);
+    if (this.trip) this.journey(dt);
+
     const o = this.out;
     if (o) {
       if (o.t !== o.to) {
         o.clock += dt * 1000;
-        const k = Math.min(1, o.clock / W.dive);
+        const k = clamp((o.clock - o.wait) / o.ms, 0, 1);
         o.t = k === 1 ? o.to : mix(o.t0, o.to, easeInOut(k));
       }
       o.alpha += (o.alphaTo - o.alpha) * (1 - Math.exp(-14 * dt));
@@ -718,7 +862,7 @@ export class World {
         done?.();
       }
     } else {
-      this.travel(dt);
+      if (!this.trip) this.travel(dt);
       this.revolve(dt, live);
     }
 
@@ -842,7 +986,7 @@ export class World {
     if (walk !== this.walking) {
       this.walking = walk;
       // From the ground it sits down first, and only then lifts off.
-      this.launch = !walk && this.grounded ? W.gather0 : 0;
+      this.launch = !walk && this.grounded ? W.settle : 0;
       if (walk) this.grounded = false;
     }
     const was = this.me, turned0 = this.facing;
@@ -966,7 +1110,7 @@ export class World {
     const list = all.map(({ tile, at, alpha }): Paint => ({
       key: tile.key, ...at, w: tile.w, h: tile.h, alpha,
       soft: tile.soft, ring: tile === this.focused, dot: !!tile.el.querySelector(".shop-dot"),
-      out: this.out?.tile === tile ? Math.min(1, this.out.t * 3) : 0,
+      out: Math.min(1, (this.away(tile)?.t ?? 0) * 3),
     }));
     const eye = this.eye();
     const sharp = Math.min(this.coarse ? 1.5 : 2, window.devicePixelRatio || 1) * this.quality;
@@ -976,9 +1120,9 @@ export class World {
     this.waiting = this.painter.draw(list, eye, this.formation === "globe" ? set : { ...set, shadow: 0 }, {
       ...moment,
       pointer: [this.hover.x, this.hover.z, this.hover.on],
-      body: this.back > 0.25 && !this.out ? this.bones : [],
+      body: this.back > 0.25 && this.opened() < 1 ? this.bones : [],
       bodyShadow: this.shade(),
-      dim: Math.min(1, (this.out?.t ?? 0) * 1.2) * WORLD.dim,
+      dim: Math.min(1, this.opened() * 1.2) * WORLD.dim,
       dimTo: [white, white, white],
       ink: [1 - white, 1 - white, 1 - white],
     });
@@ -1069,7 +1213,7 @@ export class World {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     const s = { x: e.clientX, y: e.clientY, t: e.timeStamp };
     this.pointers.set(e.pointerId, s);
-    this.glide = null;
+    this.stay();
     this.vYaw = this.vPitch = 0;
     if (this.press) {
       this.press.pinch = this.span();
@@ -1182,7 +1326,7 @@ export class World {
     if (!this.live) return;
     e.preventDefault();
     if (this.out) return;
-    this.glide = null;
+    this.stay();
     const px = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
     // A trackpad pinch arrives as a wheel with ctrl held, in much smaller steps.
     const d = clamp(e.deltaY * px, -120, 120) * (e.ctrlKey ? 5 : 1);

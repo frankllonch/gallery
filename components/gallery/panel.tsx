@@ -313,7 +313,7 @@ export default function Panel(p: Props) {
         if (lost) {
           m.style.transform = `translate(${(w / 2 + dx / out).toFixed(1)}px, ${(h / 2 + dy / out).toFixed(1)}px) translate(-50%, -50%)`;
           (m.firstElementChild as HTMLElement).style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
-          m.lastElementChild!.textContent = `Globe ${Math.round(r.distance)}`;
+          m.lastElementChild!.textContent = `Works ${Math.round(r.distance)}`;
         }
       }
       if (n++ % EVERY) return;
@@ -428,7 +428,7 @@ export default function Panel(p: Props) {
               <div><i>Hdg</i><Dial name="Heading" dials={dials} onGo={(v) => world?.goTo({ heading: v })} /></div>
               <div><i>Pitch</i><Dial name="Pitch" dials={dials} onGo={(v) => world?.goTo({ pitch: v })} /></div>
               <div><i>Speed</i><b ref={cell("speed")}>000.0</b></div>
-              <div><i>Globe</i><b ref={cell("range")}>0000.0</b></div>
+              <div><i>Works</i><b ref={cell("range")}>0000.0</b></div>
             </div>
             <div className="ctl-target"><i>Target</i><b ref={cell("target")}>None</b></div>
             <div className="ctl-options ctl-even">

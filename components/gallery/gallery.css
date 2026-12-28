@@ -289,6 +289,16 @@ html.gal-locked .gal.is-world .gal-cursor {
   transition: opacity 0.12s ease;
 }
 
+/* Travelling to the next work: its words wait until it is up. */
+.gal.is-world .gal-lightbox-caption {
+  transition: opacity 0.35s ease;
+}
+
+.gal.is-world .gal-lightbox.is-travelling .gal-lightbox-caption {
+  opacity: 0;
+  transition-duration: 0.12s;
+}
+
 /* The control panel is panel.css. Beside it, on the views that scroll or float: */
 @media (min-width: 900px) {
   .gal.is-grid .gal-field {
@@ -449,28 +459,83 @@ html.head-cursor .gal-cursor.is-low .gal-cursor-label {
   grid-column: 3;
   display: grid;
   place-items: center;
+  /* Always this tall, so the words under it on a phone never move. */
+  height: 74vh;
   min-width: 0;
-  min-height: 0;
+  container-type: size;
   transition: opacity 0.42s var(--gal-ease);
 }
 
-.gal-lightbox.is-changing .gal-lightbox-plate,
-.gal-lightbox.is-changing .gal-lightbox-caption {
-  opacity: 0;
+/*
+ * One frame, the shape of the file on show (`--a`, and no wider than the file,
+ * `--w`), over a strip of files side by side (plate.tsx). Sized before the
+ * file is there: from the world a work is already flying to its place.
+ */
+.gal-lightbox-frame {
+  position: relative;
+  overflow: clip;
+  width: min(100cqw, 100cqh * var(--a), var(--w));
+  height: min(100cqw / var(--a), 100cqh, var(--w) / var(--a));
+  transition: width 0.6s var(--gal-ease), height 0.6s var(--gal-ease);
 }
 
-.gal-lightbox-plate img {
-  max-height: 74vh;
-  max-width: 100%;
-  width: auto;
-  height: auto;
+/* To another work: the two change places first, then the frame reshapes. */
+.gal-lightbox-frame.is-crossing {
+  transition-delay: 0.3s;
+}
+
+/* A work is flying to the frame: it must already be where it will be. */
+.gal-lightbox.is-flying .gal-lightbox-frame,
+.gal-lightbox.is-flying .gal-lightbox-strip {
+  transition: none;
+}
+
+.gal-lightbox-strip {
+  position: absolute;
+  inset: 0;
+  transform: translateX(calc(var(--at) * -100%));
+  transition: transform 0.6s var(--gal-ease);
+}
+
+.gal-lightbox-file {
+  position: absolute;
+  inset: 0;
+  left: calc(var(--place) * 100%);
+  width: 100%;
+}
+
+.gal-lightbox-file.is-left {
+  z-index: 1;
+}
+
+.gal-lightbox-file.is-on {
+  z-index: 2;
+}
+
+.gal-lightbox-file :is(img, video) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  /* Exact at rest; until the frame has the file's shape it crops instead of squashing. */
+  object-fit: cover;
 }
 
 .gal-lightbox-caption {
   grid-column: 4;
   font-size: 0.85rem;
   line-height: 1.45;
-  transition: opacity 0.42s var(--gal-ease);
+}
+
+/* A new work's words fade in; between files of the same one they stay put. */
+.gal-lightbox-words {
+  animation: gal-words 0.5s ease both;
+}
+
+@keyframes gal-words {
+  from {
+    opacity: 0;
+  }
 }
 
 .gal-lightbox-title {
@@ -551,8 +616,9 @@ html.head-cursor .gal-cursor.is-low .gal-cursor-label {
 @media (max-width: 899px) {
   .gal-lightbox {
     grid-template-columns: auto 1fr auto;
-    grid-template-rows: 1fr auto;
-    align-content: center;
+    /* From the top, so the picture stays put whatever length the words are. */
+    grid-template-rows: auto 1fr;
+    align-items: start;
   }
   .gal-lightbox-plate {
     grid-column: 1 / -1;
@@ -576,8 +642,8 @@ html.head-cursor .gal-cursor.is-low .gal-cursor-label {
     min-width: 44px;
     min-height: 44px;
   }
-  .gal-lightbox-plate img {
-    max-height: 58vh;
+  .gal-lightbox-plate {
+    height: 58vh;
   }
 }
 
@@ -626,14 +692,6 @@ html.gal-locked .gal-field {
 
 /* ------------------------------------------------------ files of a work */
 
-.gal-lightbox-plate video {
-  display: block;
-  max-height: 74vh;
-  max-width: 100%;
-  width: auto;
-  height: auto;
-}
-
 .gal-lightbox-thumbs {
   display: flex;
   flex-wrap: wrap;
@@ -673,27 +731,4 @@ html.gal-locked .gal-field {
   font-family: inherit;
   font-size: 0.9em;
   color: var(--gal-ink);
-}
-
-@media (max-width: 899px) {
-  .gal-lightbox-plate video {
-    max-height: 58vh;
-  }
-}
-
-/*
- * From the world the plate's size has to be known before its file loads (the
- * work is already flying to it), so it comes from the proportions alone.
- */
-.gal.is-world .gal-lightbox-plate img,
-.gal.is-world .gal-lightbox-plate video {
-  width: min(100%, var(--w), 74vh * var(--a));
-  aspect-ratio: var(--a);
-}
-
-@media (max-width: 899px) {
-  .gal.is-world .gal-lightbox-plate img,
-  .gal.is-world .gal-lightbox-plate video {
-    width: min(100%, var(--w), 58vh * var(--a));
-  }
 }
