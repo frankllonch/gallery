@@ -13,7 +13,7 @@
  * the main thread. world.ts decides where everything goes; this only paints it.
  */
 
-import type { Bone } from "./body";
+import type { Figure } from "./body";
 import type { Settings } from "./world-settings";
 
 export type Vec = [number, number, number];
@@ -64,7 +64,7 @@ export interface Scene {
   /** The globe's middle and how far its works reach. */
   globe: { c: Vec; r: number };
   /** You, when you can be seen, and your shadow: x, z, size, strength. */
-  body: readonly Bone[];
+  body: Figure | null;
   bodyShadow: readonly [number, number, number, number];
   dim: number;
   dimTo: Vec;
@@ -337,54 +337,187 @@ void main() {
   color = vec4(mix(seen, c.rgb, uPlain), c.a) * alpha;
 }`;
 
-/** Slices round a limb and rings along each of its rounded ends: few, for the look of an old console. */
-const AROUND = 10, RINGS = 3;
+/** As many limbs as the figure may have. */
+const LIMBS = 20;
+/** What the figure is made of: black all over; only the edges catch a little light, or it would be lost against a black sky. */
+const SKIN = `
+uniform vec3 uFogColor, uColorHigh;
+uniform float uFog, uFogStart;
+vec3 skin(vec3 n, vec3 to, float far) {
+  // Before a bright sky it needs no light to stand out: a clean black shape.
+  float edge = pow(1.0 - clamp(dot(n, to), 0.0, 1.0), 3.0) * mix(1.0, 0.12, smoothstep(0.0, 0.5, dot(uFogColor, vec3(0.21, 0.72, 0.07))));
+  vec3 c = edge * (vec3(0.2) * (0.6 + 0.4 * n.y) + uColorHigh * 0.12 * (0.5 - 0.5 * n.y));
+  return finish(toScreen(mix(c, uFogColor, 1.0 - exp(-max(far - uFogStart, 0.0) * uFog))));
+}
+`;
 /**
- * One limb of the figure: a capsule of two thicknesses, its corners worked out
- * from their numbers. Black all over; only the edges catch a little light, or
- * it would be lost against a black sky.
+ * The figure has no corners at all: every pixel of a box round it walks along
+ * its ray to the surface where the limbs melt into each other. Everything is
+ * measured from the camera, in the figure's own units.
  */
 const BODY_VERT = `#version 300 es
 uniform mat4 uView;
-uniform vec3 uCam, A, B, side;
-uniform vec3 shape; // thickness at A, at B, and along side
-out vec3 vNormal, vTo;
+uniform vec3 uLow, uHigh;
+uniform float uScale;
+out vec3 vRay;
 void main() {
-  const int R = ${RINGS};
-  int quad = gl_VertexID / 6, k = gl_VertexID % 6;
-  int ring = quad / ${AROUND} + ((k == 1 || k == 3 || k == 4) ? 1 : 0);
-  int slice = quad % ${AROUND} + ((k == 2 || k == 4 || k == 5) ? 1 : 0);
-  bool far = ring > R; // rings 0..R round A, R+1..2R+1 round B
-  float lat = (float(far ? ring - 1 : ring) / float(R) - 1.0) * 1.5707963;
-  float lon = float(slice) * 6.2831853 / ${AROUND}.0;
-  vec3 y = normalize(B - A + vec3(0.0, 1e-5, 0.0));
-  vec3 x = normalize(side - y * dot(side, y) + vec3(1e-5, 0.0, 0.0)), z = cross(x, y);
-  vec3 n = vec3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon));
-  float r = far ? shape.y : shape.x;
-  vec3 p = (far ? B : A) + (x * n.x * shape.z + y * n.y + z * n.z) * r - uCam;
-  vNormal = x * n.x / shape.z + y * n.y + z * n.z;
-  vTo = -p;
-  gl_Position = uView * vec4(p, 1.0);
+  int b = 1 << gl_VertexID; // a cube in one strip
+  vec3 k = vec3((0x287a & b) != 0, (0x02af & b) != 0, (0x31e3 & b) != 0);
+  vRay = mix(uLow, uHigh, k);
+  gl_Position = uView * vec4(vRay * uScale, 1.0);
 }`;
 const BODY_FRAG = `#version 300 es
 precision highp float;
 ${FINISH}
-in vec3 vNormal, vTo;
-uniform vec3 uFogColor, uColorHigh;
-uniform float uFog, uFogStart;
+${SKIN}
+uniform mat4 uView;
+uniform vec4 uA[${LIMBS}], uB[${LIMBS}], uSide[${LIMBS}]; // an end and its thickness, twice; the flat way and how flat
+uniform vec2 uFlesh[${LIMBS}]; // belly, melt
+uniform int uCount;
+uniform float uScale, uPixel; // a pixel's size, one unit away
+in vec3 vRay;
 out vec4 color;
+int near[${LIMBS}];
+int some = 0;
+
+float limb(int i, vec3 p) {
+  vec3 a = uA[i].xyz, ab = uB[i].xyz - a, s = uSide[i].xyz;
+  float flat_ = uSide[i].w;
+  p -= a;
+  p += s * dot(p, s) * (1.0 / flat_ - 1.0);
+  float h = clamp(dot(p, ab) / dot(ab, ab), 0.0, 1.0);
+  return (length(p - ab * h) - mix(uA[i].w, uB[i].w, h) - uFlesh[i].x * 4.0 * h * (1.0 - h)) * flat_;
+}
+float body(vec3 p) {
+  float d = 1e3;
+  for (int j = 0; j < some; j++) {
+    int i = near[j];
+    float e = limb(i, p), k = uFlesh[i].y, m = max(k - abs(d - e), 0.0) / k;
+    d = min(d, e) - m * m * m * k / 6.0;
+  }
+  return d;
+}
 void main() {
-  vec3 n = normalize(vNormal);
-  float edge = pow(1.0 - clamp(dot(n, normalize(vTo)), 0.0, 1.0), 3.0);
-  vec3 c = edge * (vec3(0.2) * (0.6 + 0.4 * n.y) + uColorHigh * 0.12 * (0.5 - 0.5 * n.y));
-  float fog = 1.0 - exp(-max(length(vTo) - uFogStart, 0.0) * uFog);
-  color = vec4(finish(toScreen(mix(c, uFogColor, fog))), 1.0);
+  vec3 ray = normalize(vRay);
+  // Only the limbs this ray comes close to.
+  float t = 1e3, end = 0.0;
+  for (int i = 0; i < uCount; i++) {
+    vec3 c = (uA[i].xyz + uB[i].xyz) * 0.5;
+    float r = distance(uA[i].xyz, uB[i].xyz) * 0.5 + max(uA[i].w, uB[i].w) + uFlesh[i].x + uFlesh[i].y;
+    float along = dot(c, ray), in_ = r * r - dot(c, c) + along * along;
+    if (in_ <= 0.0) continue;
+    in_ = sqrt(in_);
+    near[some++] = i;
+    t = min(t, along - in_);
+    end = max(end, along + in_);
+  }
+  if (some == 0 || end <= 0.05) discard;
+  t = max(t, 0.05);
+  // The closest it gets, in pixels: a ray that just misses still colours its pixel a little.
+  float miss = 1e3, at = t;
+  for (int i = 0; i < 64 && t < end; i++) {
+    float d = body(ray * t), px = d / (uPixel * t);
+    if (px < miss) { miss = px; at = t; }
+    if (px < 0.15) break;
+    t += d * 0.92;
+  }
+  float cover = 1.0 - smoothstep(0.15, 1.1, miss);
+  if (cover < 0.02) discard;
+  vec3 p = ray * at;
+  vec2 e = vec2(1.0, -1.0) * max(0.0008, uPixel * at * 0.6);
+  vec3 n = normalize(e.xyy * body(p + e.xyy) + e.yyx * body(p + e.yyx) + e.yxy * body(p + e.yxy) + e.xxx * body(p + e.xxx));
+  vec4 q = uView * vec4(p * uScale, 1.0);
+  gl_FragDepth = clamp(q.z / q.w * 0.5 + 0.5, 0.0, 1.0);
+  color = vec4(skin(n, -ray, at * uScale) * cover, cover);
 }`;
+
+/**
+ * The hair: black spikes, blown by whirls that collapse. Three whirls sit on
+ * the skull at a time. Each starts wide and low, turning the spikes round it;
+ * then, like a wave function that is looked at, it narrows and pulls them
+ * together into one tall twisted spike, which drops, and it starts again
+ * somewhere else. HAIR: how many spikes, pieces along each and corners round it.
+ */
+const HAIR = { spikes: 190, pieces: 14, round: 4 } as const;
+const HAIR_VERT = `#version 300 es
+uniform mat4 uView;
+uniform vec3 uCam, uHead, uR, uU, uF, uDrag;
+uniform float uScale, uWild, uTime;
+out vec3 vNormal, vTo;
+const float SPIKES = ${HAIR.spikes}.0, PIECES = ${HAIR.pieces}.0;
+const vec3 CROWN = vec3(0.0, 0.88, -0.475); // right, up, ahead
+float chance(float n) { return fract(sin(n * 91.345 + 4.7) * 47453.545); }
+vec3 turn(vec3 v, vec3 k, float a) { return v * cos(a) + cross(k, v) * sin(a) + k * dot(k, v) * (1.0 - cos(a)); }
+/** A direction this far from the crown, that way round it. */
+vec3 onSkull(float off, float round_) {
+  vec3 x = vec3(1.0, 0.0, 0.0), z = cross(x, CROWN);
+  return CROWN * cos(off) + (x * cos(round_) + z * sin(round_)) * sin(off);
+}
+vec3 axis[3];
+vec3 whirl[3]; // width, height, how far collapsed
+vec3 root;
+float reach, id;
+void grow() {
+  float share = (id + 0.5) / SPIKES;
+  root = onSkull(acos(1.0 - share * 1.12), id * 2.3999632);
+  float own = chance(id);
+  reach = 0.09 + 0.13 * own + 0.035 * sin(uTime * (2.0 + 3.0 * own) + id);
+  for (int j = 0; j < 3; j++) {
+    float beat = uTime / (2.9 + 0.7 * float(j)) + float(j) * 0.37, c = fract(beat), n = floor(beat) * 3.0 + float(j);
+    axis[j] = onSkull(1.15 * sqrt(chance(n)), 6.2831853 * chance(n + 0.5));
+    float fall = smoothstep(0.25, 0.8, c), there = smoothstep(0.0, 0.25, c) * (1.0 - smoothstep(0.9, 1.0, c));
+    whirl[j] = vec3(mix(0.95, 0.4, fall), there * mix(0.2, 0.85, fall * fall), fall);
+  }
+}
+vec3 spike(float u) {
+  vec3 way = root;
+  float l = reach;
+  vec3 held = vec3(0.0);
+  for (int j = 0; j < 3; j++) {
+    float off = acos(clamp(dot(root, axis[j]), -1.0, 1.0)) / whirl[j].x;
+    held[j] = exp(-off * off);
+    l += whirl[j].y * held[j];
+    way = mix(way, axis[j], held[j] * whirl[j].z * 0.75 * step(0.001, whirl[j].y));
+  }
+  l *= uWild;
+  vec3 p = root * vec3(0.078, 0.088, 0.09) + normalize(way) * l * u;
+  // A ripple running out to the tip.
+  p += cross(way, vec3(0.3, 0.2, 0.9)) * sin(u * 7.0 - uTime * 5.0 + id * 1.7) * 0.05 * l * u;
+  // Twisted round each whirl, more towards the tip, one way and the other.
+  for (int j = 0; j < 3; j++) {
+    float hold = held[j] * min(1.0, whirl[j].y * 7.0);
+    p = turn(p, axis[j], (j == 1 ? -1.0 : 1.0) * hold * u * (1.5 + 1.7 * whirl[j].z + 0.5 * sin(uTime * 2.3 + float(j))));
+  }
+  return (uR * p.x + uU * p.y + uF * p.z) * uScale + uDrag * u * u * min(1.4, l * 3.2);
+}
+void main() {
+  int quad = gl_VertexID / 6, k = gl_VertexID % 6;
+  int round_ = quad % ${HAIR.round}, piece = (quad / ${HAIR.round}) % ${HAIR.pieces};
+  id = float(quad / ${HAIR.round * HAIR.pieces});
+  float u = float(piece + ((k == 1 || k == 3 || k == 4) ? 1 : 0)) / PIECES;
+  float a = float(round_ + ((k == 2 || k == 4 || k == 5) ? 1 : 0)) * 6.2831853 / ${HAIR.round}.0;
+  grow();
+  vec3 p = spike(u), y = normalize(spike(u + 0.02) - spike(u - 0.02) + vec3(0.0, 1e-6, 0.0));
+  vec3 x = normalize(cross(y, abs(y.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), z = cross(x, y);
+  vNormal = x * cos(a) + z * sin(a);
+  p += uHead - uCam + vNormal * uScale * (0.015 + 0.011 * chance(id + 0.3)) * pow(1.0 - u, 0.8);
+  vTo = -p;
+  gl_Position = uView * vec4(p, 1.0);
+}`;
+const HAIR_FRAG = `#version 300 es
+precision highp float;
+${FINISH}
+${SKIN}
+in vec3 vNormal, vTo;
+out vec4 color;
+void main() { color = vec4(skin(normalize(vNormal), normalize(vTo), length(vTo)) * 0.6, 1.0); }`;
 
 /* ------------------------------------------------------------- painter */
 
 /** A program and where its uniforms are. Setting one it does not use does nothing. */
 interface Program { id: WebGLProgram; at: Record<string, WebGLUniformLocation> }
+/** Puts a program to use, with what they all share set, and gives what sets the rest. */
+type Ready = (p: Program) => { at: Program["at"]; one: (k: string, v: number) => void; three: (k: string, v: Vec) => void };
 
 function program(gl: WebGL2RenderingContext, vert: string, frag: string): Program | null {
   const id = gl.createProgram();
@@ -436,6 +569,7 @@ export class WorldPainter {
   private ground: Program | null = null;
   private work: Program | null = null;
   private figure: Program | null = null;
+  private hair: Program | null = null;
   /** Vertices along one side of the mesh the index was made for. */
   private side = 0;
   private textures = new Map<string, Texture>();
@@ -498,7 +632,8 @@ export class WorldPainter {
     this.ground = program(gl, GROUND_VERT, GROUND_FRAG);
     this.work = program(gl, WORK_VERT, WORK_FRAG);
     this.figure = program(gl, BODY_VERT, BODY_FRAG);
-    if (!this.sky || !this.ground || !this.work || !this.figure) return;
+    this.hair = program(gl, HAIR_VERT, HAIR_FRAG);
+    if (!this.sky || !this.ground || !this.work || !this.figure || !this.hair) return;
     // Every vertex is worked out from its number; only the mesh has an index.
     gl.bindVertexArray(gl.createVertexArray());
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
@@ -685,15 +820,17 @@ export class WorldPainter {
 
   /** Paint the world, the works back to front as given. True while something is still fading in or due. */
   draw(list: readonly Paint[], eye: Eye, set: Settings, scene: Scene): boolean {
-    const { gl, sky, ground, work, figure } = this;
-    if (!gl || !sky || !ground || !work || !figure) return false;
+    const { gl, sky, ground } = this;
+    if (!gl || !sky || !ground) return false;
     const now = performance.now();
 
     // At most one video frame a frame, taking turns.
     for (let i = 0; i < list.length; i++) {
       const p = list[(this.turn + i) % list.length]!;
       const t = this.textures.get(p.key);
-      if (!t?.video || !t.tex || t.video.paused || t.video.currentTime === t.time || p.alpha < 0.05) continue;
+      if (!t?.video || t.video.readyState < 2 || p.alpha < 0.05) continue;
+      // One whose first frame could not be had (it was still seeking) gets it here, playing or not.
+      if (t.tex && (t.video.paused || t.video.currentTime === t.time)) continue;
       this.fromVideo(t, t.video);
       this.turn = (this.turn + i + 1) % list.length;
       break;
@@ -713,7 +850,7 @@ export class WorldPainter {
     }
     view[14] = wz;
 
-    const ready = (p: Program) => {
+    const ready: Ready = (p) => {
       gl.useProgram(p.id);
       const { at } = p;
       const one = (k: string, v: number) => { if (at[k]) gl.uniform1f(at[k], v); };
@@ -777,20 +914,71 @@ export class WorldPainter {
       gl.drawElements(gl.TRIANGLES, cells * cells * 6, gl.UNSIGNED_INT, 0);
     }
 
-    if (scene.body.length) {
-      const b = ready(figure);
-      b.three("uColorHigh", linear(set.colorHigh));
-      for (const { a, b: end, ra, rb, side, flat } of scene.body) {
-        b.three("A", a);
-        b.three("B", end);
-        b.three("side", side);
-        b.three("shape", [ra, rb, flat]);
-        gl.drawArrays(gl.TRIANGLES, 0, (2 * RINGS + 1) * AROUND * 6);
-      }
-    }
+    // The works see the ground in front of them, but not each other: they are in
+    // order. The figure comes between those behind it and those before it, so
+    // that its soft edges lie on what is really there.
+    const you = scene.body, chest = you?.bones[0]?.a;
+    const before = (p: Paint) => {
+      if (!chest || p.out > 0) return true;
+      const [x, y] = [p.x, p.y], n: Vec = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+      const side = (q: Vec) => (q[0] - p.c[0]) * n[0] + (q[1] - p.c[1]) * n[1] + (q[2] - p.c[2]) * n[2];
+      return side(chest) * side(eye.at) < 0;
+    };
+    const behind = you ? this.works(list.filter((p) => !before(p)), ready, scene, now) : false;
+    if (you) this.you(you, eye, ready, linear(set.colorHigh));
+    return this.works(you ? list.filter(before) : list, ready, scene, now) || behind;
+  }
 
-    // The works see the ground in front of them, but not each other: they are in order.
-    const w = ready(work);
+  /** The figure: its hair first, then the body, whose edges are blended over it. */
+  private you({ bones, head, scale }: Figure, eye: Eye, ready: Ready, high: Vec) {
+    const gl = this.gl!;
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    const h = ready(this.hair!);
+    h.three("uColorHigh", high);
+    h.three("uHead", head.at); h.three("uR", head.r); h.three("uU", head.u); h.three("uF", head.f); h.three("uDrag", head.drag);
+    h.one("uScale", scale); h.one("uWild", head.wild); h.one("uTime", head.clock);
+    gl.drawArrays(gl.TRIANGLES, 0, HAIR.spikes * HAIR.pieces * HAIR.round * 6);
+
+    const b = ready(this.figure!), some = bones.slice(0, LIMBS);
+    const A = new Float32Array(LIMBS * 4), B = new Float32Array(LIMBS * 4), side = new Float32Array(LIMBS * 4), flesh = new Float32Array(LIMBS * 2);
+    const low: Vec = [Infinity, Infinity, Infinity], top: Vec = [-Infinity, -Infinity, -Infinity];
+    some.forEach((o, i) => {
+      const fat = (Math.max(o.ra, o.rb) + o.belly + o.melt * 0.5) / scale;
+      for (const [to, end, r] of [[A, o.a, o.ra], [B, o.b, o.rb]] as const) {
+        for (const x of [0, 1, 2] as const) {
+          const v = (end[x] - eye.at[x]) / scale;
+          to[i * 4 + x] = v;
+          low[x] = Math.min(low[x], v - fat);
+          top[x] = Math.max(top[x], v + fat);
+        }
+        to[i * 4 + 3] = r / scale;
+      }
+      // The flat way, square to the limb.
+      const l: Vec = [o.b[0] - o.a[0], o.b[1] - o.a[1], o.b[2] - o.a[2]];
+      const k = (o.side[0] * l[0] + o.side[1] * l[1] + o.side[2] * l[2]) / (l[0] ** 2 + l[1] ** 2 + l[2] ** 2 || 1);
+      const s: Vec = [o.side[0] - l[0] * k, o.side[1] - l[1] * k, o.side[2] - l[2] * k], n = Math.hypot(...s) || 1;
+      side.set([s[0] / n, s[1] / n, s[2] / n, o.flat], i * 4);
+      flesh.set([o.belly / scale, o.melt / scale], i * 2);
+    });
+    gl.uniform4fv(b.at.uA!, A);
+    gl.uniform4fv(b.at.uB!, B);
+    gl.uniform4fv(b.at.uSide!, side);
+    gl.uniform2fv(b.at.uFlesh!, flesh);
+    gl.uniform1i(b.at.uCount!, some.length);
+    b.three("uColorHigh", high); b.three("uLow", low); b.three("uHigh", top);
+    b.one("uScale", scale);
+    b.one("uPixel", (2 * eye.tan) / this.canvas.height);
+    // The far sides of the box, so it is still there with the camera inside.
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.FRONT);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 14);
+    gl.disable(gl.CULL_FACE);
+  }
+
+  /** These works, back to front. Whether any is still on its way. */
+  private works(list: readonly Paint[], ready: Ready, scene: Scene, now: number): boolean {
+    const gl = this.gl!, w = ready(this.work!);
     gl.depthMask(false);
     w.three("ink", scene.ink);
     let waiting = false;

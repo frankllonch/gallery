@@ -1,12 +1,13 @@
 /**
- * You, seen from outside: an all-black figure, low in polygons, moved by
+ * You, seen from outside: an all-black figure in one smooth piece, moved by
  * nothing but arithmetic. There are no recorded animations: every frame says
  * where the hips, hands and feet should be (running, in the air, sitting) and
  * the knees and elbows follow. The feet look for the ground themselves, so it
  * runs over the lattice's waves instead of through them, and the stride is
  * measured in distance, so they never slide.
  *
- * world.ts moves it; world-paint.ts draws the `bones`.
+ * world.ts moves it; world-paint.ts draws the `bones`, melted into each other,
+ * and the hair, which grows from `head`.
  */
 
 import type { Vec } from "./world-paint";
@@ -25,8 +26,25 @@ export const BODY = {
   seat: 0.2,
 } as const;
 
-/** A limb: from a to b, as thick as `ra` and `rb` at its ends, and flattened along `side` by `flat`. */
-export interface Bone { a: Vec; b: Vec; ra: number; rb: number; side: Vec; flat: number }
+/**
+ * A limb: from a to b, as thick as `ra` and `rb` at its ends and `belly` more
+ * between them, flattened along `side` by `flat`. `melt`: how widely it flows
+ * into the others.
+ */
+export interface Bone { a: Vec; b: Vec; ra: number; rb: number; side: Vec; flat: number; belly: number; melt: number }
+
+/** What the hair hangs on: the skull and its own directions, right, up and ahead. */
+export interface Head {
+  at: Vec; r: Vec; u: Vec; f: Vec;
+  /** What moving does to the tips, units. */
+  drag: Vec;
+  /** How big it gets, about 1. */
+  wild: number;
+  clock: number;
+}
+
+/** All there is to draw. `scale`: units to one of BODY's. */
+export interface Figure { bones: readonly Bone[]; head: Head; scale: number }
 
 export interface Motion {
   /** Between the feet. */
@@ -40,6 +58,8 @@ export interface Motion {
   grounded: boolean;
   sitting: boolean;
   stature: number;
+  /** The hair keeps still (reduced motion). */
+  calm: boolean;
   ground: (x: number, z: number) => number;
 }
 
@@ -73,13 +93,18 @@ export class Body {
   private wasGrounded = true;
   private fall = 0;
   private clock = 0;
+  /** Its own height over uneven ground, following softly. */
+  private level: number | null = null;
+  /** A point trailing behind the head: what is between them blows the hair. */
+  private wake: Vec | null = null;
+  private wild = 1;
 
   constructor(sitting: boolean) { this.sit = sitting ? 1 : 0; }
 
   /** Share of the way down to sitting. */
   get seated() { return this.sit; }
 
-  move(dt: number, m: Motion): Bone[] {
+  move(dt: number, m: Motion): Figure {
     const s = m.stature / BODY.height, v = m.speed / s;
     this.clock += dt;
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
@@ -127,15 +152,19 @@ export class Body {
     const hipY = mix(BODY.hips - 0.015 * walk - 0.07 * run + bob - this.squash, BODY.seat + hover, sit);
     // Its weight shifts from foot to foot when it stands.
     const idle = (1 - walk) * up * (1 - this.air), shift = Math.sin(t * 0.6) * 0.02 * idle;
-    const hips = from(m.at, upright, shift, hipY, 0);
+    // Bumps in the ground are for the feet; the body glides over them.
+    if (this.level === null || !m.grounded || m.sitting) this.level = m.at[1];
+    this.level = clamp(this.level + (m.at[1] - this.level) * ease(13), m.at[1] - 0.16 * s, m.at[1] + 0.16 * s);
+    const hips = from([m.at[0], this.level, m.at[2]], upright, shift, hipY, 0);
 
     const bones: Bone[] = [];
-    const bone = (a: Vec, b: Vec, ra: number, rb: number, side: Vec, flat = 1) => bones.push({ a, b, ra: ra * s, rb: rb * s, side, flat });
+    const bone = (a: Vec, b: Vec, ra: number, rb: number, side: Vec, flat = 1, belly = 0, melt = 0.05) =>
+      bones.push({ a, b, ra: ra * s, rb: rb * s, side, flat, belly: belly * s, melt: melt * s });
 
     /* legs */
     const knees: Vec[] = [];
     for (const k of [-1, 1]) {
-      const phase = th + (k > 0 ? Math.PI : 0), c = Math.cos(phase), up0 = Math.max(0, -Math.sin(phase));
+      const phase = th + (k > 0 ? Math.PI : 0), c = Math.cos(phase), rise0 = Math.max(0, -Math.sin(phase)), up0 = rise0 * rise0 * (3 - 2 * rise0);
       const hip = from(hips, low, k * 0.095, -0.02, 0);
       // Down and back while it carries, up and through while it does not, the heel kicked up behind.
       const stride = mix(mix(0.29, 0.52, run), 0.66, sprint) * walk;
@@ -155,25 +184,25 @@ export class Body {
       const toe = mix(up0 * mix(0.35, 0.9, run) * walk, 0.7, this.air) * up;
       const ahead = mixVec(low.f, add(low.r.map((q) => q * -k) as Vec, low.f, 0.5), sit);
       const tipOf = add(add(leg.end, unit(ahead), 0.17 * s * Math.cos(toe)), U, -0.17 * s * Math.sin(toe) - 0.025 * s * up);
-      bone(hip, leg.mid, 0.088, 0.06, low.r);
-      bone(leg.mid, leg.end, 0.06, 0.042, low.r);
-      bone(add(leg.end, unit(ahead), -0.03 * s), tipOf, 0.048, 0.036, low.r);
+      bone(hip, leg.mid, 0.082, 0.054, low.r, 1, 0.012, 0.07);
+      bone(leg.mid, leg.end, 0.053, 0.034, low.r, 1, 0.014, 0.04);
+      bone(add(leg.end, unit(ahead), -0.03 * s), tipOf, 0.044, 0.032, low.r, 1, 0, 0.05);
     }
 
     /* trunk */
     const waist = from(hips, low, 0, 0.08, 0), chest = from(waist, top, 0, 0.36 + breath, 0.01);
-    bone(from(hips, low, -0.05, 0, 0), from(hips, low, 0.05, 0, 0), 0.115, 0.115, low.f, 0.95);
-    bone(waist, chest, 0.125, 0.165, top.f, 0.68);
+    bone(from(hips, low, -0.05, 0, 0), from(hips, low, 0.05, 0, 0), 0.1, 0.1, low.f, 0.95, 0, 0.1);
+    bone(waist, chest, 0.112, 0.158, top.f, 0.7, 0, 0.12);
     // The head stays level while the rest leans, looking where it goes.
     const neck = from(chest, top, 0, 0.13, 0), look = tip(this.lean * 0.35, this.bank * 0.5, 0);
     const head = from(neck, look, 0, 0.17, 0.025);
-    bone(chest, from(neck, top, 0, 0.04, 0), 0.075, 0.052, top.f);
-    bone(from(head, look, 0, -0.035, 0.012), from(head, look, 0, 0.045, -0.008), 0.083, 0.102, look.r, 0.84);
+    bone(chest, from(neck, top, 0, 0.04, 0), 0.07, 0.048, top.f, 1, 0, 0.08);
+    bone(from(head, look, 0, -0.035, 0.012), from(head, look, 0, 0.045, -0.008), 0.076, 0.1, look.r, 0.84, 0, 0.045);
 
     /* arms */
     [-1, 1].forEach((k, i) => {
       const shoulder = from(chest, top, k * 0.185, 0.055 + breath, 0);
-      bone(from(chest, top, k * 0.06, 0.04, 0), shoulder, 0.085, 0.068, top.f, 0.9);
+      bone(from(chest, top, k * 0.06, 0.04, 0), shoulder, 0.08, 0.064, top.f, 0.9, 0, 0.09);
       // Against the leg on the same side; the elbows close as it speeds up.
       const c = -Math.cos(th + (k > 0 ? Math.PI : 0));
       const a = c * mix(0.35, mix(0.75, 1.05, sprint), run) * walk - 0.12 * run + 0.03;
@@ -190,10 +219,17 @@ export class Body {
       const pole = mixVec(back, add(top.r.map((q) => q * k) as Vec, top.f, -0.5), Math.max(sit, this.air));
       const arm = reach(shoulder, hand, BODY.upper * s, BODY.fore * s, pole);
       const on = add(arm.end, unit(sub(arm.end, arm.mid)), 0.07 * s);
-      bone(shoulder, arm.mid, 0.06, 0.043, top.r);
-      bone(arm.mid, arm.end, 0.043, 0.032, top.r);
-      bone(arm.end, on, 0.038, 0.03, top.r, 0.8);
+      bone(shoulder, arm.mid, 0.058, 0.038, top.r, 1, 0.008, 0.045);
+      bone(arm.mid, arm.end, 0.038, 0.026, top.r, 1, 0.007, 0.03);
+      bone(arm.end, on, 0.033, 0.026, top.r, 0.8, 0, 0.035);
     });
-    return bones;
+
+    /* hair */
+    if (!this.wake || m.calm || size(sub(head, this.wake)) > 6 * s) this.wake = head;
+    this.wake = mixVec(this.wake, head, ease(7));
+    const blown = sub(this.wake, head), much = size(blown), most = 0.55 * s;
+    const drag = add([0, 0, 0], blown, much > 0 ? (most * Math.tanh((0.7 * much) / most)) / much : 0);
+    this.wild += (0.85 + 0.25 * run + 0.35 * Math.max(sit, this.air) - this.wild) * ease(3);
+    return { bones, scale: s, head: { at: from(head, look, 0, 0.032, 0), ...look, drag, wild: this.wild, clock: m.calm ? 5.2 : t } };
   }
 }

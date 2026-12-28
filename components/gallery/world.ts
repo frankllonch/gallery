@@ -23,7 +23,7 @@
 
 import { reportWorks } from "@/lib/intro";
 import { floatHeight, velocity, type FloatItem, type Sample } from "./float";
-import { Body, type Bone } from "./body";
+import { Body, type Figure } from "./body";
 import { groundAt, meshAt } from "./ground";
 import { LAYOUT, layoutWorks, type Layout, type Slot } from "./layout";
 import { WorldPainter, type Eye, type Paint, type Vec } from "./world-paint";
@@ -214,7 +214,7 @@ export class World {
   private me: Vec = [0, 0, 0];
   private facing = 0;
   private body = new Body(!settings.walk);
-  private bones: Bone[] = [];
+  private figure: Figure | null = null;
   /** `me`, followed softly, and how far out of its head the camera is: 0 is looking through its eyes. */
   private anchor: Vec = [0, 0, 0];
   private back = settings.third ? 1 : 0;
@@ -1068,9 +1068,9 @@ export class World {
   private pose(dt: number, v: Vec, carried: boolean, turning = 0) {
     if (this.reduce && carried) v = [0, 0, 0];
     const moment = this.moment();
-    this.bones = this.body.move(dt, {
+    this.figure = this.body.move(dt, {
       at: this.me, heading: this.facing, speed: Math.hypot(v[0], v[2]), rise: v[1], turning,
-      grounded: this.grounded, sitting: !settings.walk, stature: settings.stature,
+      grounded: this.grounded, sitting: !settings.walk, stature: settings.stature, calm: this.reduce,
       ground: (x, z) => meshAt(x, z, settings, moment),
     });
   }
@@ -1126,7 +1126,7 @@ export class World {
     this.waiting = this.painter.draw(list, eye, this.formation === "globe" ? set : { ...set, shadow: 0 }, {
       ...moment,
       pointer: [this.hover.x, this.hover.z, this.hover.on],
-      body: this.back > 0.25 && this.opened() < 1 ? this.bones : [],
+      body: this.back > 0.25 && this.opened() < 1 ? this.figure : null,
       bodyShadow: this.shade(),
       dim: Math.min(1, this.opened() * 1.2) * WORLD.dim,
       dimTo: [white, white, white],

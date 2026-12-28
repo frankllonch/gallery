@@ -14,9 +14,9 @@
 
 const presetLooks = {
   // The first two are frank's own, from the panel (Dec 28), the first is how the world opens. The others are the shader's.
-  "Magenta / cyan / white": {
-    colorHigh: "#ff14f0", colorMid: "#ff5fb4", colorLow: "#10d6dc", fogColor: "#ebebeb",
-    midPos: 0.5, midWidth: 0.45, bands: 1, bandShift: 0,
+  "Magenta / black / white": {
+    colorHigh: "#ff14f0", colorMid: "#ff5fb4", colorLow: "#000000", fogColor: "#ebebeb",
+    midPos: 0.765, midWidth: 0.45, bands: 1, bandShift: 0,
     amp: 2.2, ridge: 0.2, ridgeFreq: 0.3, ridgeAngle: 0, ridgeSpeed: 0.3,
     crate: 1, crateFreq: 0.7, crateSpeed: 0.25,
     noise: 0.6, noiseFreq: 0.04, noiseSpeed: 0.08,
@@ -90,7 +90,7 @@ const presetLooks = {
 
 export type PresetName = keyof typeof presetLooks;
 export const PRESETS = Object.keys(presetLooks) as PresetName[];
-const FIRST: PresetName = "Magenta / cyan / white";
+const FIRST: PresetName = "Magenta / black / white";
 
 /** Outside the presets, so switching a look keeps them. */
 const pointer = {
