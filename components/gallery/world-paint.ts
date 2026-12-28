@@ -13,6 +13,7 @@
  * the main thread. world.ts decides where everything goes; this only paints it.
  */
 
+import type { Bone } from "./body";
 import type { Settings } from "./world-settings";
 
 export type Vec = [number, number, number];
@@ -62,6 +63,9 @@ export interface Scene {
   ripples: Float32Array;
   /** The globe's middle and how far its works reach. */
   globe: { c: Vec; r: number };
+  /** You, when you can be seen, and your shadow: x, z, size, strength. */
+  body: readonly Bone[];
+  bodyShadow: readonly [number, number, number, number];
   dim: number;
   dimTo: Vec;
   ink: Vec;
@@ -229,7 +233,7 @@ uniform float uHoverColor;
 uniform float uShade, uFog, uFogStart, uGrain, uGrainSize, uGrainSpeed, uGrainColor;
 in vec2 vPlane;
 in float vViewDist;
-uniform vec4 uGlobe;
+uniform vec4 uGlobe, uBody;
 uniform float uReach;
 uniform vec2 uEye;
 out vec4 color;
@@ -268,6 +272,9 @@ void main(){
   // the globe's shadow (ours)
   vec2 gd = (vPlane - uGlobe.xy) / uGlobe.z;
   col *= 1.0 - uGlobe.w * exp(-dot(gd, gd) * 1.6);
+  // and yours (ours)
+  vec2 bd = (vPlane - uBody.xy) / uBody.z;
+  col *= 1.0 - uBody.w * exp(-dot(bd, bd) * 2.0);
 
   float fog = 1.0 - exp(-max(vViewDist - uFogStart, 0.0) * uFog);
   col = mix(col, uFogColor, fog);
@@ -330,6 +337,50 @@ void main() {
   color = vec4(mix(seen, c.rgb, uPlain), c.a) * alpha;
 }`;
 
+/** Slices round a limb and rings along each of its rounded ends: few, for the look of an old console. */
+const AROUND = 10, RINGS = 3;
+/**
+ * One limb of the figure: a capsule of two thicknesses, its corners worked out
+ * from their numbers. Black all over; only the edges catch a little light, or
+ * it would be lost against a black sky.
+ */
+const BODY_VERT = `#version 300 es
+uniform mat4 uView;
+uniform vec3 uCam, A, B, side;
+uniform vec3 shape; // thickness at A, at B, and along side
+out vec3 vNormal, vTo;
+void main() {
+  const int R = ${RINGS};
+  int quad = gl_VertexID / 6, k = gl_VertexID % 6;
+  int ring = quad / ${AROUND} + ((k == 1 || k == 3 || k == 4) ? 1 : 0);
+  int slice = quad % ${AROUND} + ((k == 2 || k == 4 || k == 5) ? 1 : 0);
+  bool far = ring > R; // rings 0..R round A, R+1..2R+1 round B
+  float lat = (float(far ? ring - 1 : ring) / float(R) - 1.0) * 1.5707963;
+  float lon = float(slice) * 6.2831853 / ${AROUND}.0;
+  vec3 y = normalize(B - A + vec3(0.0, 1e-5, 0.0));
+  vec3 x = normalize(side - y * dot(side, y) + vec3(1e-5, 0.0, 0.0)), z = cross(x, y);
+  vec3 n = vec3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon));
+  float r = far ? shape.y : shape.x;
+  vec3 p = (far ? B : A) + (x * n.x * shape.z + y * n.y + z * n.z) * r - uCam;
+  vNormal = x * n.x / shape.z + y * n.y + z * n.z;
+  vTo = -p;
+  gl_Position = uView * vec4(p, 1.0);
+}`;
+const BODY_FRAG = `#version 300 es
+precision highp float;
+${FINISH}
+in vec3 vNormal, vTo;
+uniform vec3 uFogColor, uColorHigh;
+uniform float uFog, uFogStart;
+out vec4 color;
+void main() {
+  vec3 n = normalize(vNormal);
+  float edge = pow(1.0 - clamp(dot(n, normalize(vTo)), 0.0, 1.0), 3.0);
+  vec3 c = edge * (vec3(0.2) * (0.6 + 0.4 * n.y) + uColorHigh * 0.12 * (0.5 - 0.5 * n.y));
+  float fog = 1.0 - exp(-max(length(vTo) - uFogStart, 0.0) * uFog);
+  color = vec4(finish(toScreen(mix(c, uFogColor, fog))), 1.0);
+}`;
+
 /* ------------------------------------------------------------- painter */
 
 /** A program and where its uniforms are. Setting one it does not use does nothing. */
@@ -384,6 +435,7 @@ export class WorldPainter {
   private sky: Program | null = null;
   private ground: Program | null = null;
   private work: Program | null = null;
+  private figure: Program | null = null;
   /** Vertices along one side of the mesh the index was made for. */
   private side = 0;
   private textures = new Map<string, Texture>();
@@ -445,7 +497,8 @@ export class WorldPainter {
     this.sky = program(gl, SKY_VERT, SKY_FRAG);
     this.ground = program(gl, GROUND_VERT, GROUND_FRAG);
     this.work = program(gl, WORK_VERT, WORK_FRAG);
-    if (!this.sky || !this.ground || !this.work) return;
+    this.figure = program(gl, BODY_VERT, BODY_FRAG);
+    if (!this.sky || !this.ground || !this.work || !this.figure) return;
     // Every vertex is worked out from its number; only the mesh has an index.
     gl.bindVertexArray(gl.createVertexArray());
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
@@ -632,8 +685,8 @@ export class WorldPainter {
 
   /** Paint the world, the works back to front as given. True while something is still fading in or due. */
   draw(list: readonly Paint[], eye: Eye, set: Settings, scene: Scene): boolean {
-    const { gl, sky, ground, work } = this;
-    if (!gl || !sky || !ground || !work) return false;
+    const { gl, sky, ground, work, figure } = this;
+    if (!gl || !sky || !ground || !work || !figure) return false;
     const now = performance.now();
 
     // At most one video frame a frame, taking turns.
@@ -707,6 +760,7 @@ export class WorldPainter {
       const { c, r } = scene.globe;
       gl.uniform4f(g.at.uWell!, c[0], c[2], set.well, r * 1.5);
       gl.uniform4f(g.at.uGlobe!, c[0], c[2], r, set.shadow);
+      gl.uniform4f(g.at.uBody!, ...scene.bodyShadow);
       g.three("uColorHigh", linear(set.colorHigh));
       g.three("uColorMid", linear(set.colorMid));
       g.three("uColorLow", linear(set.colorLow));
@@ -721,6 +775,18 @@ export class WorldPainter {
       g.one("uHoverLift", set.hoverLift); g.one("uHoverRadius", Math.max(set.hoverRadius, 0.1)); g.one("uHoverSwirl", set.hoverSwirl); g.one("uHoverColor", set.hoverColor);
       g.one("uRippleAmp", set.rippleAmp); g.one("uRippleSpeed", set.rippleSpeed); g.one("uRippleWave", Math.max(set.rippleWave, 0.1)); g.one("uRippleDecay", set.rippleDecay);
       gl.drawElements(gl.TRIANGLES, cells * cells * 6, gl.UNSIGNED_INT, 0);
+    }
+
+    if (scene.body.length) {
+      const b = ready(figure);
+      b.three("uColorHigh", linear(set.colorHigh));
+      for (const { a, b: end, ra, rb, side, flat } of scene.body) {
+        b.three("A", a);
+        b.three("B", end);
+        b.three("side", side);
+        b.three("shape", [ra, rb, flat]);
+        gl.drawArrays(gl.TRIANGLES, 0, (2 * RINGS + 1) * AROUND * 6);
+      }
     }
 
     // The works see the ground in front of them, but not each other: they are in order.

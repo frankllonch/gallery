@@ -1,8 +1,7 @@
 /**
  * The lattice's height at one point, as `HEIGHT` in world-paint.ts works it
  * out on the graphics card: for walking on it, not flying through it, and
- * floating works on it. Change both together. (Without the pointer's own
- * swirl and lift, which nobody could stand on.)
+ * floating works on it. Change both together. (Without the pointer's swirl.)
  */
 
 import type { Settings } from "./world-settings";
@@ -40,6 +39,8 @@ export interface Moment {
   clock: number;
   /** x, z, start, strength: four numbers each. */
   ripples: Float32Array;
+  /** x, z, presence. */
+  pointer: readonly [number, number, number];
   globe: { c: readonly [number, number, number]; r: number };
 }
 
@@ -66,5 +67,18 @@ export function groundAt(x: number, z: number, p: Settings, m: Moment): number {
 
   const { c, r } = m.globe, reach = r * 1.5;
   const dx = x - c[0], dz = z - c[2];
-  return (field + ripple * p.rippleAmp) * p.amp + p.well * Math.exp(-(dx * dx + dz * dz) / (reach * reach));
+  const px = x - m.pointer[0], pz = z - m.pointer[1], soft = Math.max(p.hoverRadius, 0.1);
+  const lift = p.hoverLift * m.pointer[2] * Math.exp(-(px * px + pz * pz) / (soft * soft));
+  return (field + lift + ripple * p.rippleAmp) * p.amp + p.well * Math.exp(-(dx * dx + dz * dz) / (reach * reach));
+}
+
+/** The same as it is drawn: straight between the mesh's corners, cut along the mesh's diagonal. For feet. */
+export function meshAt(x: number, z: number, p: Settings, m: Moment): number {
+  const cell = p.size / p.segments, u = (x + p.size / 2) / cell, v = (z + p.size / 2) / cell;
+  const i = Math.floor(u), j = Math.floor(v), fx = u - i, fz = v - j;
+  const at = (a: number, b: number) => groundAt((i + a) * cell - p.size / 2, (j + b) * cell - p.size / 2, p, m);
+  const b = at(0, 1), d = at(1, 0);
+  if (fx + fz < 1) { const a = at(0, 0); return a + fx * (d - a) + fz * (b - a); }
+  const c = at(1, 1);
+  return c + (1 - fx) * (b - c) + (1 - fz) * (d - c);
 }

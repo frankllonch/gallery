@@ -106,6 +106,11 @@ const world = {
   backs: 0.5,
 
   /* the traveller */
+  /** Seen from behind, as a figure; otherwise through its eyes. */
+  third: true,
+  /** How far behind, and how tall it is. */
+  camera: 7,
+  stature: 2.2,
   walk: false,
   solid: true,
   travel: 17,
@@ -198,6 +203,9 @@ export const GLOBE: Group[] = [
 ];
 
 export const REALITY: Group[] = [
+  { title: "Body", rows: [
+    sw("third", "Third person"), n("camera", 2.5, 40, 0.1, "Camera distance"), n("stature", 0.4, 30, 0.1, "Body size"),
+  ] },
   { title: "Physics", rows: [
     n("time", 0, 5, 0.01, "Time"), n("gravity", -4, 40, 0.5, "Gravity"),
     n("well", -12, 12, 0.1, "Globe pull"), sw("solid", "Solid ground"),

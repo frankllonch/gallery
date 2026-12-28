@@ -336,7 +336,7 @@ export default function Panel(p: Props) {
       const at = pages[Number(e.key) - 1];
       if (at) { setPage(at); setOpen(true); }
       else if (e.key === "h" || e.key === "H") setOpen((o) => !o);
-      else if (e.key === " " && inWorld && !settings.walk && !(e.target instanceof HTMLButtonElement) && !(e.target as Element).closest?.("summary")) {
+      else if (e.key === " " && inWorld && !settings.walk && !settings.third && !(e.target instanceof HTMLButtonElement) && !(e.target as Element).closest?.("summary")) {
         change({ paused: !settings.paused });
         e.preventDefault();
       }
@@ -352,7 +352,7 @@ export default function Panel(p: Props) {
   /** The settings, and where you are standing: enough to come back to exactly this. */
   const copy = () => {
     const r = world?.read(), round = (v: number) => Number(v.toFixed(2));
-    const view = r && { x: round(r.x), y: round(r.y), z: round(r.z), heading: round(r.heading), pitch: round(r.pitch) };
+    const view = r && { x: round(r.eye[0]), y: round(r.eye[1]), z: round(r.eye[2]), heading: round(r.heading), pitch: round(r.pitch) };
     return navigator.clipboard.writeText(JSON.stringify({ ...settings, view }, null, 2)).then(() => say("Copied"), () => say("Copy refused"));
   };
   const savePng = () => world?.picture((png) => {
@@ -377,11 +377,19 @@ export default function Panel(p: Props) {
             <span aria-hidden="true">►</span><span />
           </button>
           <div className="ctl-help" aria-hidden="true">
-            <span><b>WASD</b> move</span><span><b>Q E</b> down up</span><span><b>Drag</b> look</span>
-            <span><b>Scroll</b> go there</span><span><b>Shift</b> fast</span><span><b>H</b> panel</span>
+            <span><b>WASD</b> {settings.walk ? "run" : "move"}</span>
+            {settings.walk ? <span><b>Space</b> jump</span> : <span><b>Q E</b> down up</span>}
+            <span><b>Shift</b> {settings.walk && settings.third ? "sprint" : "fast"}</span>
+            <span><b>F</b> {settings.walk ? "fly" : "land"}</span>
+            <span><b>V</b> {settings.third ? "first person" : "third person"}</span>
+            <span><b>Drag</b> look</span><span><b>Scroll</b> {settings.third ? "zoom" : "go there"}</span><span><b>H</b> panel</span>
           </div>
           <div className="ctl-pad" role="group" aria-label="Move">
-            <Hold world={world} way="up" name="Up" label="Up" />
+            <button type="button" className="ctl-btn ctl-wide" onClick={() => change({ walk: !settings.walk })}>{settings.walk ? "Fly" : "Land"}</button>
+            <button type="button" className="ctl-btn" aria-label={settings.third ? "First person" : "Third person"} onClick={() => change({ third: !settings.third })}>{settings.third ? "1st" : "3rd"}</button>
+            {settings.walk
+              ? <button type="button" className="ctl-btn" onPointerDown={() => world?.jump()} onKeyDown={(e) => { if (e.key === "Enter") world?.jump(); }}>Jump</button>
+              : <Hold world={world} way="up" name="Up" label="Up" />}
             <Hold world={world} way="ahead" name="Forward" label="▲" />
             <Hold world={world} way="down" name="Down" label="Dn" />
             <Hold world={world} way="left" name="Left" label="◄" />
@@ -432,6 +440,10 @@ export default function Panel(p: Props) {
               <button type="button" className={`ctl-btn${settings.walk ? "" : " is-on"}`} aria-pressed={!settings.walk} onClick={() => change({ walk: false })}><Scramble text="Fly" /></button>
               <button type="button" className={`ctl-btn${settings.walk ? " is-on" : ""}`} aria-pressed={settings.walk} onClick={() => change({ walk: true })}><Scramble text="Walk" /></button>
               <button type="button" className="ctl-btn" disabled={!settings.walk} onClick={() => world?.jump()}><Scramble text="Jump" /></button>
+            </div>
+            <div className="ctl-options ctl-even">
+              <button type="button" className={`ctl-btn${settings.third ? "" : " is-on"}`} aria-pressed={!settings.third} onClick={() => change({ third: false })}><Scramble text="1st person" /></button>
+              <button type="button" className={`ctl-btn${settings.third ? " is-on" : ""}`} aria-pressed={settings.third} onClick={() => change({ third: true })}><Scramble text="3rd person" /></button>
             </div>
             <Slider k="travel" label="Travel speed" min={1} max={120} step={1} />
           </section>
@@ -494,7 +506,7 @@ export default function Panel(p: Props) {
             </>
           )}
 
-          {shownPage === "Reality" && <Groups groups={REALITY} open={2} />}
+          {shownPage === "Reality" && <Groups groups={REALITY} open={3} />}
 
           {shownPage === "System" && (
             <div className="ctl-list">

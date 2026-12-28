@@ -7,6 +7,11 @@
  * pointer. Dragging a work turns the globe instead, and throws it. Walking
  * puts you on the lattice, riding its waves; Space jumps.
  *
+ * You are a figure (body.ts) seen from behind, or, with V, look through its
+ * eyes. It runs where you point it, turning as it goes, and the camera swings
+ * round after it. F, or Space again in the air, and it sits down cross-legged
+ * and flies; F again, or going down onto the ground, and it is back on its feet.
+ *
  * The ground answers the pointer as in the wavy shader: it rises under it, and
  * a click drops a ripple. A click on a work opens it: the work flies to where
  * the lightbox shows it while the world goes dark, and back on closing.
@@ -18,10 +23,11 @@
 
 import { reportWorks } from "@/lib/intro";
 import { floatHeight, velocity, type FloatItem, type Sample } from "./float";
-import { groundAt } from "./ground";
+import { Body, type Bone } from "./body";
+import { groundAt, meshAt } from "./ground";
 import { LAYOUT, layoutWorks, type Layout, type Slot } from "./layout";
 import { WorldPainter, type Eye, type Paint, type Vec } from "./world-paint";
-import { settings, type Formation } from "./world-settings";
+import { change, settings, type Formation } from "./world-settings";
 
 /* ------------------------------------------------------------- tunables */
 
@@ -40,6 +46,20 @@ export const WORLD = {
   /** Your eyes over the ground, and how fast you leave it when you jump. */
   eye: 1.7,
   jump: 8,
+  /** On foot in the third person: running and sprinting (Shift), as shares of the travel speed. */
+  run: 0.42,
+  sprint: 0.8,
+  /** How quickly the figure picks up speed, and turns, per second. */
+  legs: 5,
+  pivot: 9,
+  /** How the camera swings round behind you, per second, and how long it waits after you have turned it, ms. */
+  follow: 1.1,
+  patience: 900,
+  /** The point it looks at, in statures over the feet: over the shoulder, so what is ahead stays in view. */
+  aim: 1.15,
+  /** Seconds sitting on the ground before lifting off, and how fast it lifts. */
+  gather0: 0.6,
+  lift: 9,
   /** How close to the ground you can fly. */
   clearance: 0.6,
   /** Friction on a thrown globe, per second, and how soon it is upright again. */
@@ -98,6 +118,8 @@ export type Push = "x-" | "x+" | "y-" | "y+" | "z-" | "z+" | "ahead" | "back" | 
 /** Where you are, for the panel. */
 export interface Reading {
   x: number; y: number; z: number;
+  /** Where the camera is: the same, unless you are seen from behind. */
+  eye: Vec;
   heading: number; pitch: number;
   speed: number;
   /** To the globe: how far, and where it is on the screen (behind you: `ahead` false). */
@@ -171,6 +193,20 @@ export class World {
   private vYaw = 0;
   private vPitch = 0;
   private grounded = false;
+  /** The figure: its feet, which way it faces, and how it holds itself. `pos` stays the camera. */
+  private me: Vec = [0, 0, 0];
+  private facing = 0;
+  private body = new Body(!settings.walk);
+  private bones: Bone[] = [];
+  /** `me`, followed softly, and how far out of its head the camera is: 0 is looking through its eyes. */
+  private anchor: Vec = [0, 0, 0];
+  private back = settings.third ? 1 : 0;
+  private reach = 0;
+  private walking = settings.walk;
+  /** Seconds left sitting before it lifts off. */
+  private launch = 0;
+  /** When you last turned the camera yourself. */
+  private looked = 0;
   private held = new Map<string, Push>();
   private shift = false;
   private glide: { from: [Vec, number, number]; to: [Vec, number, number]; clock: number; ms: number } | null = null;
@@ -303,6 +339,7 @@ export class World {
       this.right();
       const [at, yaw, pitch] = this.spot("home");
       this.pos = at; this.yaw = yaw; this.pitch = pitch;
+      this.carry();
     }
     // The first of them comes round to you.
     if (this.tiles[0]) this.present(this.tiles[0], 1);
@@ -354,7 +391,8 @@ export class World {
   }
 
   private moment() {
-    return { time: this.time, clock: this.clock, ripples: this.ripples, globe: { c: this.middle(), r: Math.max(0.5, settings.radius * settings.explode) } };
+    const h = this.hover, pointer: Vec = [h.x, h.z, h.on];
+    return { time: this.time, clock: this.clock, ripples: this.ripples, pointer, globe: { c: this.middle(), r: Math.max(0.5, settings.radius * settings.explode) } };
   }
 
   private ground(x: number, z: number) { return groundAt(x, z, settings, this.moment()); }
@@ -506,7 +544,7 @@ export class World {
   setInset(px: number) {
     this.inset = px;
     if (!this.live || !this.revealed) this.insetNow = px;
-    if (this.live && !this.arrived) { const [at, yaw, pitch] = this.spot("home"); this.pos = at; this.yaw = yaw; this.pitch = pitch; }
+    if (this.live && !this.arrived) { const [at, yaw, pitch] = this.spot("home"); this.pos = at; this.yaw = yaw; this.pitch = pitch; this.carry(); }
   }
 
   private spot(name: Spot): [Vec, number, number] {
@@ -532,12 +570,11 @@ export class World {
 
   /** Glide to a place or a direction, given in the panel; what is left out stays. Angles in degrees. */
   goTo(to: { x?: number; y?: number; z?: number; heading?: number; pitch?: number }) {
-    const deg = Math.PI / 180;
-    this.glideTo([
-      [to.x ?? this.pos[0], to.y ?? this.pos[1], to.z ?? this.pos[2]],
-      to.heading === undefined ? this.yaw : to.heading * deg,
-      to.pitch === undefined ? this.pitch : clamp(to.pitch * deg, -1.55, 1.55),
-    ], WORLD.glide * 0.6);
+    const deg = Math.PI / 180, you = settings.third ? this.me : this.pos;
+    const at: Vec = [to.x ?? you[0], to.y ?? you[1], to.z ?? you[2]];
+    const yaw = to.heading === undefined ? this.yaw : to.heading * deg;
+    const pitch = to.pitch === undefined ? this.pitch : clamp(to.pitch * deg, -1.55, 1.55);
+    this.glideTo([settings.third ? this.behind(at, yaw, pitch) : at, yaw, pitch], WORLD.glide * 0.6);
   }
 
   private glideTo(to: [Vec, number, number], ms: number) {
@@ -557,14 +594,17 @@ export class World {
   private letGo = () => { this.held.clear(); this.shift = false; };
 
   jump() {
-    if (settings.walk && this.grounded) { this.vel[1] = WORLD.jump; this.grounded = false; }
+    if (!settings.walk) return;
+    if (this.grounded) { this.vel[1] = WORLD.jump * (settings.third ? Math.sqrt(settings.stature / 2.2) : 1); this.grounded = false; }
+    else if (settings.third) change({ walk: false });
   }
 
   read(): Reading {
+    const you = settings.third ? this.me : this.pos;
     const c = this.middle(), e = this.eye(), d = sub(c, this.pos);
     const z = dot(d, e.ahead), k = e.h / 2 / e.tan / Math.max(Math.abs(z), 0.01);
     return {
-      x: this.pos[0], y: this.pos[1], z: this.pos[2],
+      x: you[0], y: you[1], z: you[2], eye: this.pos,
       heading: (((this.yaw * 180) / Math.PI) % 360 + 360) % 360, pitch: (this.pitch * 180) / Math.PI,
       speed: this.glide ? 0 : size(this.vel), distance: size(d),
       marker: { x: e.cx + dot(d, e.right) * k, y: e.cy - dot(d, e.up) * k, ahead: z > 0 },
@@ -693,6 +733,8 @@ export class World {
   /** You, moving. */
   private travel(dt: number) {
     const g = this.glide;
+    this.back = clamp(this.back + (settings.third ? dt : -dt) / 0.45, 0, 1);
+    if (this.reduce) this.back = settings.third ? 1 : 0;
     if (g) {
       g.clock += dt * 1000;
       const k = Math.min(1, g.clock / g.ms), e = easeInOut(k);
@@ -700,36 +742,26 @@ export class World {
       this.yaw = mix(g.from[1], g.to[1], e);
       this.pitch = mix(g.from[2], g.to[2], e);
       if (k === 1) this.glide = null;
+      if (this.back > 0) {
+        const was = this.me;
+        this.carry();
+        this.walking = settings.walk;
+        this.grounded = false;
+        this.launch = 0;
+        this.pose(dt, times(sub(this.me, was), 1 / dt), true);
+        return;
+      }
       if (!settings.walk) return;
     }
+    if (this.back > 0) { this.roam(dt); return; }
 
-    const eye = this.eye(), walk = settings.walk;
-    const flat = walk ? unit([Math.sin(this.yaw), 0, -Math.cos(this.yaw)]) : eye.ahead;
-    let way: Vec = [0, 0, 0], turn = 0;
-    for (const p of this.held.values()) {
-      if (p === "ahead") way = add(way, flat);
-      else if (p === "back") way = add(way, flat, -1);
-      else if (p === "right") way = add(way, eye.right);
-      else if (p === "left") way = add(way, eye.right, -1);
-      else if (p === "turnl") turn -= 1;
-      else if (p === "turnr") turn += 1;
-      else if (p === "up" || p === "y+") way = add(way, UP);
-      else if (p === "down" || p === "y-") way = add(way, UP, -1);
-      else way = add(way, p[0] === "x" ? [1, 0, 0] : [0, 0, 1], p[1] === "-" ? -1 : 1);
-    }
-    if (walk) way = [way[0], 0, way[2]];
+    const walk = settings.walk, { way, turn } = this.wish();
     const pace = settings.travel * (this.shift ? WORLD.fast : 1) * (walk ? 0.6 : 1);
     const want = times(size(way) > 1 ? unit(way) : way, pace);
     const k = 1 - Math.exp(-WORLD.grip * dt);
     const fall = this.vel[1];
     this.vel = mixVec(this.vel, want, k);
-
-    if (!this.press) {
-      this.vYaw += (turn * WORLD.turn - this.vYaw) * k;
-      this.vPitch -= this.vPitch * k;
-      this.yaw += this.vYaw * dt;
-      this.pitch = clamp(this.pitch + this.vPitch * dt, -1.55, 1.55);
-    }
+    this.lookRound(dt, turn, k);
 
     if (walk) this.vel[1] = fall - settings.gravity * dt;
     this.pos = add(this.pos, this.vel, dt);
@@ -747,6 +779,150 @@ export class World {
       const floor = this.ground(this.pos[0], this.pos[2]) + WORLD.clearance;
       if (this.pos[1] < floor) { this.pos[1] = floor; this.vel[1] = Math.max(0, this.vel[1]); }
     }
+    // The figure goes along, for when it is seen again.
+    this.me = this.anchor = add(this.pos, UP, -WORLD.eye);
+    this.reach = 0;
+    this.facing = this.yaw;
+    this.walking = walk;
+    this.launch = 0;
+  }
+
+  /** The way you are pressing, and how you are turning. */
+  private wish(): { way: Vec; turn: number } {
+    const eye = this.eye(), walk = settings.walk;
+    const flat = walk ? unit([Math.sin(this.yaw), 0, -Math.cos(this.yaw)]) : eye.ahead;
+    let way: Vec = [0, 0, 0], turn = 0;
+    for (const p of this.held.values()) {
+      if (p === "ahead") way = add(way, flat);
+      else if (p === "back") way = add(way, flat, -1);
+      else if (p === "right") way = add(way, eye.right);
+      else if (p === "left") way = add(way, eye.right, -1);
+      else if (p === "turnl") turn -= 1;
+      else if (p === "turnr") turn += 1;
+      else if (p === "up" || p === "y+") way = add(way, UP);
+      else if (p === "down" || p === "y-") way = add(way, UP, -1);
+      else way = add(way, p[0] === "x" ? [1, 0, 0] : [0, 0, 1], p[1] === "-" ? -1 : 1);
+    }
+    return { way: walk ? [way[0], 0, way[2]] : way, turn };
+  }
+
+  private lookRound(dt: number, turn: number, k: number) {
+    if (this.press) return;
+    this.vYaw += (turn * WORLD.turn - this.vYaw) * k;
+    this.vPitch -= this.vPitch * k;
+    this.yaw += this.vYaw * dt;
+    this.pitch = clamp(this.pitch + this.vPitch * dt, -1.55, 1.55);
+  }
+
+  /* ------------------------------------------------ seen from behind */
+
+  /** From the camera to the figure, units. */
+  private get arm() { return settings.camera * (settings.stature / 2.2); }
+
+  /** Where the camera is, looking this way at the figure standing here. */
+  private behind(at: Vec, yaw: number, pitch: number, arm = this.arm): Vec {
+    const cp = Math.cos(pitch);
+    return add([at[0], at[1] + WORLD.aim * settings.stature, at[2]], [Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp], -arm);
+  }
+
+  /** Put the figure where the camera is looking: the other way round from `roam`. */
+  private carry() {
+    const off = sub(this.behind([0, 0, 0], this.yaw, this.pitch), [0, 0, 0]);
+    this.me = this.back > 0 ? sub(this.pos, off) : add(this.pos, UP, -WORLD.eye);
+    this.anchor = this.me;
+    this.reach = this.arm;
+    this.facing += near(this.yaw - this.facing) * 0.08;
+  }
+
+  /** You, moving, as a figure: on foot it has weight and has to turn, sitting it floats. */
+  private roam(dt: number) {
+    const W = WORLD, walk = settings.walk, tall = settings.stature / 2.2;
+    const ease = (rate: number) => 1 - Math.exp(-rate * dt);
+    const { way, turn } = this.wish();
+    if (walk !== this.walking) {
+      this.walking = walk;
+      // From the ground it sits down first, and only then lifts off.
+      this.launch = !walk && this.grounded ? W.gather0 : 0;
+      if (walk) this.grounded = false;
+    }
+    const was = this.me, turned0 = this.facing;
+    const pushing = Math.hypot(way[0], way[2]) > 0.01, aim = Math.atan2(way[0], -way[2]);
+
+    if (walk) {
+      const off = pushing ? near(aim - this.facing) : 0;
+      if (this.grounded) {
+        // It goes where it faces: turning round takes a few steps, and speed.
+        this.facing += off * ease(W.pivot);
+        const pace = pushing ? settings.travel * (this.shift ? W.sprint : W.run) * Math.max(0.15, Math.cos(off)) : 0;
+        const now = Math.hypot(this.vel[0], this.vel[2]), v = now + (pace - now) * ease(pushing ? W.legs : W.legs * 1.8);
+        this.vel = [Math.sin(this.facing) * v, this.vel[1], -Math.cos(this.facing) * v];
+      } else if (pushing) {
+        this.facing += off * ease(3);
+        const k = ease(1.2), pace = settings.travel * W.run;
+        this.vel = [mix(this.vel[0], way[0] * pace, k), this.vel[1], mix(this.vel[2], way[2] * pace, k)];
+      }
+      this.vel[1] -= settings.gravity * dt;
+    } else if (this.launch > 0) {
+      this.launch -= dt;
+      this.vel = [0, this.launch > 0 ? 0 : W.lift * tall, 0];
+    } else {
+      const pace = settings.travel * (this.shift ? W.fast : 1);
+      this.vel = mixVec(this.vel, times(size(way) > 1 ? unit(way) : way, pace), ease(2.6));
+      if (pushing) this.facing += near(aim - this.facing) * ease(4);
+    }
+    this.me = add(this.me, this.vel, dt);
+
+    const floor = this.mesh(this.me[0], this.me[2]);
+    if (walk) {
+      // Down a slope it keeps its feet on the ground instead of sailing off every crest.
+      const hold = this.grounded && settings.gravity > 0 && this.vel[1] <= 0 && this.me[1] < floor + 0.7 * tall;
+      if (this.me[1] <= floor || hold) {
+        if (!this.grounded && this.vel[1] < -5 && settings.interact && settings.clickRipples) this.drop(this.me[0], this.me[2], clamp(-this.vel[1] / 18, 0.2, 1));
+        this.me = [this.me[0], floor, this.me[2]];
+        if (!this.grounded) this.anchor = [this.anchor[0], Math.max(this.anchor[1], floor - 1), this.anchor[2]];
+        this.pose(0, this.vel, false); // the fall it lands with, before it is forgotten
+        this.grounded = true;
+        this.vel[1] = 0;
+      } else this.grounded = false;
+    } else {
+      this.grounded = this.launch > 0;
+      if (this.launch > 0) this.me = [this.me[0], floor, this.me[2]];
+      else if (settings.solid && this.me[1] < floor + 0.1) {
+        this.me = [this.me[0], floor + 0.1, this.me[2]];
+        this.vel[1] = Math.max(0, this.vel[1]);
+        // Pressed down onto the ground: it gets up.
+        if ([...this.held.values()].some((p) => p === "down" || p === "y-")) { this.grounded = true; change({ walk: true }); this.walking = true; }
+      }
+    }
+
+    this.lookRound(dt, turn, ease(W.grip));
+    if (this.press || turn) this.looked = this.last;
+    const gone = Math.hypot(this.vel[0], this.vel[2]);
+    if (gone > 1 && this.last - this.looked > W.patience) {
+      this.yaw += Math.sin(near(this.facing - this.yaw)) * W.follow * Math.min(1, gone / 6) * dt;
+    }
+
+    // Close on its heels over the ground, slower up and down: running over waves would shake the picture.
+    const a = this.anchor, side = ease(16), rise = ease(walk && this.grounded ? 5 : 12);
+    this.anchor = [mix(a[0], this.me[0], side), mix(a[1], this.me[1], rise), mix(a[2], this.me[2], side)];
+    this.reach += (this.arm - this.reach) * ease(8);
+    const out = this.behind(this.anchor, this.yaw, this.pitch, this.reach);
+    this.pos = mixVec(add(this.me, UP, W.eye), out, easeInOut(this.back));
+    if (settings.solid) this.pos[1] = Math.max(this.pos[1], this.ground(this.pos[0], this.pos[2]) + 0.35);
+    this.pose(dt, times(sub(this.me, was), 1 / dt), false, near(this.facing - turned0) / dt);
+  }
+
+  private mesh(x: number, z: number) { return meshAt(x, z, settings, this.moment()); }
+
+  /** Have the figure hold itself as it is moving. */
+  private pose(dt: number, v: Vec, carried: boolean, turning = 0) {
+    if (this.reduce && carried) v = [0, 0, 0];
+    const moment = this.moment();
+    this.bones = this.body.move(dt, {
+      at: this.me, heading: this.facing, speed: Math.hypot(v[0], v[2]), rise: v[1], turning,
+      grounded: this.grounded, sitting: !settings.walk, stature: settings.stature,
+      ground: (x, z) => meshAt(x, z, settings, moment),
+    });
   }
 
   /** The globe, turning. */
@@ -800,6 +976,8 @@ export class World {
     this.waiting = this.painter.draw(list, eye, this.formation === "globe" ? set : { ...set, shadow: 0 }, {
       ...moment,
       pointer: [this.hover.x, this.hover.z, this.hover.on],
+      body: this.back > 0.25 && !this.out ? this.bones : [],
+      bodyShadow: this.shade(),
       dim: Math.min(1, (this.out?.t ?? 0) * 1.2) * WORLD.dim,
       dimTo: [white, white, white],
       ink: [1 - white, 1 - white, 1 - white],
@@ -812,6 +990,12 @@ export class World {
       if (on && v.paused) void v.play().catch(() => undefined);
       else if (!on && !v.paused) v.pause();
     }
+  }
+
+  /** The figure's shadow: wider and fainter the higher it is. */
+  private shade(): [number, number, number, number] {
+    const [x, y, z] = this.me, up = Math.max(0, y - this.ground(x, z)) / settings.stature;
+    return [x, z, settings.stature * (0.36 + up * 0.12), this.back > 0.25 ? 0.75 / (1 + up * 0.6) : 0];
   }
 
   /* ----------------------------------------------------------- input */
@@ -923,6 +1107,7 @@ export class World {
     if (this.pointers.size === 2) {
       // Two fingers: apart to go in, together to go out, sideways and up and down to slide.
       const d = this.span(), eye = this.eye(), px = settings.travel * 0.0016;
+      if (settings.third) { if (p.pinch && d) this.pull(p.pinch / d); p.pinch = d; return; }
       if (p.pinch && d) this.pos = add(this.pos, eye.ahead, Math.log(d / p.pinch) * settings.travel * 1.4);
       p.pinch = d;
       this.pos = add(add(this.pos, eye.right, -(s.x - was.x) * px), eye.up, (s.y - was.y) * px);
@@ -990,6 +1175,9 @@ export class World {
     this.hover.trail = null;
   };
 
+  /** The camera nearer or further. */
+  private pull(k: number) { change({ camera: clamp(settings.camera * k, 2.5, 40) }); }
+
   private onWheel = (e: WheelEvent) => {
     if (!this.live) return;
     e.preventDefault();
@@ -998,6 +1186,7 @@ export class World {
     const px = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
     // A trackpad pinch arrives as a wheel with ctrl held, in much smaller steps.
     const d = clamp(e.deltaY * px, -120, 120) * (e.ctrlKey ? 5 : 1);
+    if (settings.third) { this.pull(Math.exp(d * 0.002)); return; }
     // Speed lost at `grip` a second covers speed / grip: a notch is always as far.
     const push = (-d / 100) * WORLD.wheel * WORLD.grip * (settings.travel / 12) * (e.shiftKey ? WORLD.fast : 1);
     this.vel = add(this.vel, this.ray(e.clientX, e.clientY), push);
@@ -1023,7 +1212,12 @@ export class World {
     if (e.target instanceof Element && e.target.closest("input, select, textarea")) return;
     const way = KEYS[e.code];
     if (way) this.push(e.code, way);
-    else if (e.code === "Space" && settings.walk && !(e.target instanceof HTMLButtonElement)) this.jump();
+    else if (e.code === "KeyV") { if (!e.repeat) change({ third: !settings.third }); }
+    else if (e.code === "KeyF") { if (!e.repeat) change({ walk: !settings.walk }); }
+    else if (e.code === "Space" && (settings.walk || settings.third) && !(e.target instanceof HTMLButtonElement)) {
+      if (settings.walk) { if (!e.repeat) this.jump(); }
+      else if (!e.repeat) this.push(e.code, "up");
+    }
     else return;
     e.preventDefault();
   };

@@ -545,6 +545,10 @@ html.gal-locked .ctl-hud {
     -webkit-user-select: none;
   }
 
+  .ctl-pad .ctl-wide {
+    grid-column: span 2;
+  }
+
   .ctl-pad .ctl-btn {
     height: 48px;
     background: var(--sheet);
