@@ -13,7 +13,19 @@
 /* ------------------------------------------------------------- lattice */
 
 const presetLooks = {
-  // frank's own, from the panel (Dec 28): how the world opens. The others are the shader's.
+  // The first two are frank's own, from the panel (Dec 28), the first is how the world opens. The others are the shader's.
+  "Magenta / cyan / white": {
+    colorHigh: "#ff14f0", colorMid: "#ff5fb4", colorLow: "#10d6dc", fogColor: "#ebebeb",
+    midPos: 0.5, midWidth: 0.45, bands: 1, bandShift: 0,
+    amp: 2.2, ridge: 0.2, ridgeFreq: 0.3, ridgeAngle: 0, ridgeSpeed: 0.3,
+    crate: 1, crateFreq: 0.7, crateSpeed: 0.25,
+    noise: 0.6, noiseFreq: 0.04, noiseSpeed: 0.08,
+    warp: 1.5, warpFreq: 0.08, warpSpeed: 0.05,
+    flowX: 0, flowZ: 0.3, speed: 1,
+    segments: 240, size: 140, shade: 0, fog: 0, fogStart: 0,
+    grain: 0.34, grainSize: 1, grainSpeed: 1, grainColor: 0,
+    fov: 59,
+  },
   "Yellow / green / black": {
     colorHigh: "#fff700", colorMid: "#087a00", colorLow: "#000000", fogColor: "#000000",
     midPos: 0.45, midWidth: 0.4, bands: 1, bandShift: 0,
@@ -78,7 +90,7 @@ const presetLooks = {
 
 export type PresetName = keyof typeof presetLooks;
 export const PRESETS = Object.keys(presetLooks) as PresetName[];
-const FIRST: PresetName = "Yellow / green / black";
+const FIRST: PresetName = "Magenta / cyan / white";
 
 /** Outside the presets, so switching a look keeps them. */
 const pointer = {
@@ -109,18 +121,18 @@ const world = {
   /** Seen from behind, as a figure; otherwise through its eyes. */
   third: true,
   /** How far behind, and how tall it is. */
-  camera: 7,
-  stature: 2.2,
-  walk: false,
+  camera: 6.4,
+  stature: 13.7,
+  walk: true,
   solid: true,
   travel: 17,
   gravity: 16,
 
   /* reality */
-  time: 0.41,
+  time: 0.52,
   well: -0.8,
-  shadow: 0.3,
-  horizon: 130,
+  shadow: 0.27,
+  horizon: 205,
   hue: 0,
   negative: false,
   pixels: 1,
@@ -128,6 +140,12 @@ const world = {
 };
 
 export type Settings = typeof presetLooks[PresetName] & typeof pointer & typeof world & { preset: PresetName; paused: boolean };
+
+/** Where the world opens: the `view` of Copy settings. The camera, degrees. */
+export const START = { x: 3.79, y: 17.49, z: 55.32, heading: 356.38, pitch: -3.57 };
+/** What START was chosen for; with any of it changed, Home frames the works afresh. */
+export const isAsStarted = () =>
+  (["formation", "globeX", "globeY", "globeZ", "radius", "workSize", "explode", "fov", "camera", "stature"] as const).every((k) => settings[k] === start[k]);
 
 const defaults = (): Settings => ({ preset: FIRST, paused: false, ...presetLooks[FIRST], ...pointer, ...world });
 
@@ -223,6 +241,7 @@ const STORE = "gallery-world-v1";
 /** The object world.ts reads. Always the same one. */
 export const settings: Settings = defaults();
 const listeners = new Set<() => void>();
+const start = defaults();
 let version = 0;
 let timer = 0;
 

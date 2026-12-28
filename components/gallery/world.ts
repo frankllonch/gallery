@@ -27,7 +27,7 @@ import { Body, type Bone } from "./body";
 import { groundAt, meshAt } from "./ground";
 import { LAYOUT, layoutWorks, type Layout, type Slot } from "./layout";
 import { WorldPainter, type Eye, type Paint, type Vec } from "./world-paint";
-import { change, settings, type Formation } from "./world-settings";
+import { START, change, isAsStarted, settings, type Formation } from "./world-settings";
 
 /* ------------------------------------------------------------- tunables */
 
@@ -691,6 +691,12 @@ export class World {
     const tan = Math.tan((settings.fov * Math.PI) / 360);
     const w = (this.stage.clientWidth || 1) - this.inset, h = this.stage.clientHeight || 1;
     const back = Math.max(tall / (WORLD.fitH * tan), (wide * 1.06) / (WORLD.fitW * tan * (w / h))) + (this.layout.closed ? 0 : 1);
+    if (name === "home" && isAsStarted()) {
+      const deg = Math.PI / 180, yaw = near(START.heading * deg);
+      // On a narrow screen, as much further back as it takes to see all the works.
+      const more = Math.max(0, back - (START.z - c[2]));
+      return [[START.x - Math.sin(yaw) * more, START.y, START.z + Math.cos(yaw) * more], yaw, START.pitch * deg];
+    }
     if (name === "top") return [[c[0], c[1] + back * 1.15, c[2] + 0.01], 0, -1.55];
     if (name === "inside") return [[...c], this.yaw, 0];
     if (name === "below") return [[c[0], Math.max(settings.amp + 1.2, 1.2), c[2] + wide * 0.75], 0, 0.75];

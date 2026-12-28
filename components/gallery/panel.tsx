@@ -265,7 +265,8 @@ function drawRadar(c: CanvasRenderingContext2D, r: Reading, ink: string) {
 
 export default function Panel(p: Props) {
   useSyncExternalStore(subscribe, getVersion, () => 0);
-  const [open, setOpen] = useState(true);
+  // Hidden until it is asked for: the page opens on the world alone (frank).
+  const [open, setOpen] = useState(false);
   const [page, setPage] = useState<Page>("Works");
   const [note, setNote] = useState("");
   const { world, view } = p;
@@ -279,10 +280,7 @@ export default function Panel(p: Props) {
   const marker = useRef<HTMLButtonElement>(null);
   const cell = (name: string) => (el: HTMLElement | null) => { if (el) cells.current.set(name, el); else cells.current.delete(name); };
 
-  useEffect(() => {
-    restore();
-    if (window.innerWidth < NARROW) setOpen(false);
-  }, []);
+  useEffect(() => restore(), []);
 
   // The world looks at the middle of what the panel leaves free.
   useEffect(() => {
