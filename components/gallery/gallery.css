@@ -604,11 +604,48 @@ html.head-cursor .gal-cursor.is-low .gal-cursor-label {
   opacity: 0;
 }
 
-.gal-lightbox-plate img {
-  max-height: 74vh;
-  max-width: 100%;
-  width: auto;
-  height: auto;
+/*
+ * The files of a work are a strip behind a frame the shape of the one on show
+ * (plate.tsx). The sizes come from the proportions alone, so nothing waits
+ * for a file: from the sphere a work is already flying to its place.
+ */
+.gal-lightbox-plate {
+  --plate-h: 74vh;
+}
+
+.gal-lightbox-room,
+.gal-lightbox-frame {
+  grid-area: 1 / 1;
+  width: min(100%, var(--w), var(--plate-h) * var(--a));
+  aspect-ratio: var(--a);
+}
+
+.gal-lightbox-room {
+  visibility: hidden;
+}
+
+.gal-lightbox-frame {
+  position: relative;
+  overflow: hidden;
+  transition: width 0.6s var(--gal-ease), aspect-ratio 0.6s var(--gal-ease);
+}
+
+.gal-lightbox-file {
+  position: absolute;
+  inset: 0;
+  /* A hair apart, or the edge of the next one shows on a half pixel. */
+  transform: translateX(calc(var(--at) * (100% + 2px)));
+  transition: transform 0.6s var(--gal-ease);
+}
+
+.gal-lightbox-file img,
+.gal-lightbox-file video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  /* Exact at rest; while the frame changes shape it crops instead of squashing. */
+  object-fit: cover;
 }
 
 .gal-lightbox-caption {
@@ -721,8 +758,8 @@ html.head-cursor .gal-cursor.is-low .gal-cursor-label {
     min-width: 44px;
     min-height: 44px;
   }
-  .gal-lightbox-plate img {
-    max-height: 58vh;
+  .gal-lightbox-plate {
+    --plate-h: 58vh;
   }
 }
 
@@ -772,14 +809,6 @@ html.gal-locked .gal-menu {
 
 /* ------------------------------------------------------ files of a work */
 
-.gal-lightbox-plate video {
-  display: block;
-  max-height: 74vh;
-  max-width: 100%;
-  width: auto;
-  height: auto;
-}
-
 .gal-lightbox-thumbs {
   display: flex;
   flex-wrap: wrap;
@@ -819,27 +848,4 @@ html.gal-locked .gal-menu {
   font-family: inherit;
   font-size: 0.9em;
   color: var(--gal-ink);
-}
-
-@media (max-width: 899px) {
-  .gal-lightbox-plate video {
-    max-height: 58vh;
-  }
-}
-
-/*
- * From the sphere the plate's size has to be known before its file loads (the
- * work is already flying to it), so it comes from the proportions alone.
- */
-.gal.is-sphere .gal-lightbox-plate img,
-.gal.is-sphere .gal-lightbox-plate video {
-  width: min(100%, var(--w), 74vh * var(--a));
-  aspect-ratio: var(--a);
-}
-
-@media (max-width: 899px) {
-  .gal.is-sphere .gal-lightbox-plate img,
-  .gal.is-sphere .gal-lightbox-plate video {
-    width: min(100%, var(--w), 58vh * var(--a));
-  }
 }

@@ -5,6 +5,7 @@ import Image from "next/image";
 import type { Artwork, Media } from "@/lib/artwork";
 import Scramble, { scrambleInto } from "@/components/scramble";
 import { BuyBlock, SoldDot, isForSale, isSold, useSold } from "@/components/shop/shop";
+import Plate, { fileReady } from "./plate";
 import Menu, { DEFAULT_DENSITY, DENSITIES, type MenuState } from "./menu";
 import { FloatField } from "./float";
 import { SPHERE, SphereField, type ScreenRect } from "./sphere";
@@ -29,7 +30,8 @@ import "./gallery.css";
  *
  * The lightbox, the pointer label and the shop pieces are as before: a work
  * opens over the page blurred behind it, and the arrows step through every
- * file of every work the filters let through, in the sort order.
+ * file of every work the filters let through, in the sort order. Between files
+ * of one work the pictures slide (`plate.tsx`); between works it all fades.
  */
 
 /* ------------------------------------------------------------- tunables */
@@ -54,7 +56,6 @@ const EAGER = 12;
  * this at every desktop size.
  */
 const ROW_GROWTH = 1.75;
-const PLATE_SIZES = "(max-width: 900px) 92vw, 60vw";
 /** What can take focus inside the lightbox, for the Tab trap. */
 const FOCUSABLE = 'button:not([disabled]), [href], video[controls], [tabindex]:not([tabindex="-1"])';
 
@@ -165,6 +166,8 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   const [changing, setChanging] = useState(false);
   const [shown, setShown] = useState(0);
   const target = useRef(0);
+  /** `shown`, for the handlers. */
+  const onPlate = useRef(0);
   const ticket = useRef(0);
   const pending = useRef(0);
   const teardown = useRef(0);
@@ -462,11 +465,12 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
 
   /** The picture or video in the lightbox. */
   const plateMedia = () =>
-    boxRef.current?.querySelector<HTMLImageElement | HTMLVideoElement>(".gal-lightbox-plate img, .gal-lightbox-plate video") ?? null;
+    boxRef.current?.querySelector<HTMLImageElement | HTMLVideoElement>(".gal-lightbox-file.is-on img, .gal-lightbox-file.is-on video") ?? null;
 
   /** Where a work's tile covers the plate: the plate itself, at the cover's proportions. */
   const plateRect = (slug: string): ScreenRect | null => {
-    const r = plateMedia()?.getBoundingClientRect();
+    // The frame, not the picture in it, which may be mid-slide.
+    const r = boxRef.current?.querySelector(".gal-lightbox-frame")?.getBoundingClientRect();
     const cover = visible[indexOf.get(slug) ?? -1]?.cover;
     if (!r || !r.height || !cover) return null;
     const width = r.height * (cover.width / cover.height);
@@ -524,12 +528,23 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     // The URL is written once a step has settled, not once per keypress: a
     // held arrow key repeats at ~30 Hz, well past what WebKit allows.
     const settle = () => {
+      onPlate.current = wrapped;
       setShown(wrapped);
       setChanging(false);
       const hash = hashFor(wrapped);
       if (location.hash !== hash) writeHistory("replaceState", { gal: true }, hash);
     };
     if (!animate || reduce) { settle(); return; }
+    // Another file of the work on the plate: nothing fades, the strip slides
+    // as soon as that file can be drawn.
+    const next = seq[wrapped]!;
+    if (seq[onPlate.current]?.ai === next.ai) {
+      window.clearTimeout(pending.current);
+      setChanging(false);
+      const file = boxRef.current?.querySelectorAll(".gal-lightbox-file")[next.fi];
+      void fileReady(file).then(() => { if (mine === ticket.current) settle(); });
+      return;
+    }
     // One transition per action, and only one in flight: a newer navigation
     // takes a new ticket and this one lapses instead of racing it.
     setChanging(true);
@@ -706,7 +721,6 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
 
   const pos = seq[shown] ?? seq[0];
   const art = pos ? visible[pos.ai] : undefined;
-  const media = pos && art ? art.media[pos.fi] : undefined;
   const sizeUnit = Math.max(unit, 300);
 
   return (
@@ -783,7 +797,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
         <div ref={labelRef} className="gal-cursor-label" />
       </div>
 
-      {mounted && pos && art && media && (
+      {mounted && pos && art && (
         <div
           ref={boxRef}
           tabIndex={-1}
@@ -798,36 +812,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
           <button type="button" className="gal-lightbox-close" onClick={() => close(true)}><Scramble text="Close" /></button>
           <button type="button" className="gal-lightbox-nav gal-lightbox-prev" aria-label="Previous" onClick={() => show(target.current - 1, true)}>←</button>
 
-          <div
-            className="gal-lightbox-plate"
-            style={{ "--a": (media.width / media.height).toFixed(4), "--w": `${media.width}px` } as React.CSSProperties}
-          >
-            {media.kind === "image" ? (
-              <Image
-                key={media.src}
-                src={media.src}
-                alt={art.title}
-                width={media.width}
-                height={media.height}
-                sizes={PLATE_SIZES}
-                priority
-                draggable={false}
-              />
-            ) : (
-              <video
-                key={media.src}
-                src={media.src}
-                width={media.width}
-                height={media.height}
-                controls
-                autoPlay
-                loop
-                playsInline
-                preload="metadata"
-                ref={mute}
-              />
-            )}
-          </div>
+          <Plate key={art.slug} art={art} fi={pos.fi} />
 
           <div className="gal-lightbox-caption">
             <div className="gal-lightbox-title"><Scramble text={`${art.title}${art.year ? `, ${art.year}` : ""}`} /></div>
