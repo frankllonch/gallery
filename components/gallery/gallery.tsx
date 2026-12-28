@@ -31,7 +31,7 @@ import "./gallery.css";
  * The lightbox, the pointer label and the shop pieces are as before: a work
  * opens over the page blurred behind it, and the arrows step through every
  * file of every work the filters let through, in the sort order. Between files
- * of one work the pictures slide (`plate.tsx`); between works it all fades.
+ * of one work a film reel turns (`plate.tsx`); between works it all fades.
  */
 
 /* ------------------------------------------------------------- tunables */
@@ -469,12 +469,13 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
 
   /** Where a work's tile covers the plate: the plate itself, at the cover's proportions. */
   const plateRect = (slug: string): ScreenRect | null => {
-    // The frame, not the picture in it, which may be mid-slide.
-    const r = boxRef.current?.querySelector(".gal-lightbox-frame")?.getBoundingClientRect();
+    // The plate's middle and the file's own height: the reel may be mid-turn.
+    const r = boxRef.current?.querySelector(".gal-lightbox-plate")?.getBoundingClientRect();
+    const height = boxRef.current?.querySelector<HTMLElement>(".gal-lightbox-file.is-on")?.offsetHeight;
     const cover = visible[indexOf.get(slug) ?? -1]?.cover;
-    if (!r || !r.height || !cover) return null;
-    const width = r.height * (cover.width / cover.height);
-    return { left: r.left + (r.width - width) / 2, top: r.top, width, height: r.height };
+    if (!r || !height || !cover) return null;
+    const width = height * (cover.width / cover.height);
+    return { left: r.left + (r.width - width) / 2, top: r.top + (r.height - height) / 2, width, height };
   };
 
   /** Swap the landed tile for the plate, now showing the same thing in the same place. */
@@ -535,7 +536,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       if (location.hash !== hash) writeHistory("replaceState", { gal: true }, hash);
     };
     if (!animate || reduce) { settle(); return; }
-    // Another file of the work on the plate: nothing fades, the strip slides
+    // Another file of the work on the plate: nothing fades, the reel turns
     // as soon as that file can be drawn.
     const next = seq[wrapped]!;
     if (seq[onPlate.current]?.ai === next.ai) {

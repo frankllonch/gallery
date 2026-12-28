@@ -528,6 +528,8 @@ html.head-cursor .gal-cursor.is-low .gal-cursor-label {
   position: fixed;
   inset: 0;
   z-index: 300;
+  /* The film rolls in from past the edge of the screen. */
+  overflow: clip;
   display: grid;
   grid-template-columns: auto var(--caption) 1fr var(--caption) auto;
   align-items: center;
@@ -605,37 +607,20 @@ html.head-cursor .gal-cursor.is-low .gal-cursor-label {
 }
 
 /*
- * The files of a work are a strip behind a frame the shape of the one on show
- * (plate.tsx). The sizes come from the proportions alone, so nothing waits
- * for a file: from the sphere a work is already flying to its place.
+ * The files of a work are the frames of a film, all in the same place here;
+ * plate.tsx turns them round its reel. The plate keeps the room of the tallest,
+ * so the words under it on a phone stay put. Sizes come from the proportions
+ * alone, so nothing waits for a file: from the sphere a work is already flying
+ * to its place.
  */
 .gal-lightbox-plate {
   --plate-h: 74vh;
 }
 
-.gal-lightbox-room,
-.gal-lightbox-frame {
+.gal-lightbox-file {
   grid-area: 1 / 1;
   width: min(100%, var(--w), var(--plate-h) * var(--a));
   aspect-ratio: var(--a);
-}
-
-.gal-lightbox-room {
-  visibility: hidden;
-}
-
-.gal-lightbox-frame {
-  position: relative;
-  overflow: hidden;
-  transition: width 0.6s var(--gal-ease), aspect-ratio 0.6s var(--gal-ease);
-}
-
-.gal-lightbox-file {
-  position: absolute;
-  inset: 0;
-  /* A hair apart, or the edge of the next one shows on a half pixel. */
-  transform: translateX(calc(var(--at) * (100% + 2px)));
-  transition: transform 0.6s var(--gal-ease);
 }
 
 .gal-lightbox-file img,
@@ -644,8 +629,6 @@ html.head-cursor .gal-cursor.is-low .gal-cursor-label {
   width: 100%;
   height: 100%;
   max-width: none;
-  /* Exact at rest; while the frame changes shape it crops instead of squashing. */
-  object-fit: cover;
 }
 
 .gal-lightbox-caption {
