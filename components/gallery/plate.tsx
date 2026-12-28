@@ -1,175 +1,144 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import Image from "next/image";
-import { gsap } from "gsap";
 import type { Artwork, Media } from "@/lib/artwork";
 
 /**
- * The picture in the lightbox: every file of the open work is a frame of a
- * film, apart from the next by a gap, on a reel that turns to bring another
- * one round. Up and over on a wide screen, where the words sit beside the
- * picture; sideways on a phone, where they sit under it and a swipe turns it.
- * All the frames stay mounted, so nothing loads again on the way.
- *
- * Give it `key={art.slug}`: another work is another film.
+ * The picture in the lightbox: one frame, the shape of the file on show, over
+ * a strip of files side by side. The motion is the bonneflips shop's: a step
+ * slides the strip while the frame takes the next file's shape. Going to
+ * another work is the same slide, only the two change places first and the
+ * frame reshapes after (`is-crossing`). Times are in gallery.css.
  */
 
-/* ------------------------------------------------------------- tunables */
+export interface Position { ai: number; fi: number }
 
-export const REEL = {
-  /** Between two frames, as a share of the reel's largest frame. */
-  gap: 0.16,
-  /** Radians the reel turns for one of its largest frames: more is a tighter curl. */
-  curl: 0.95,
-  /** Eye to picture, in reel radii: less is a stronger perspective. */
-  eye: 2.4,
-  /** Seconds for one step, and for each further frame a jump passes. */
-  step: 0.95,
-  more: 0.18,
-  /** How far off, in steps, a frame starts to fade and is gone. */
-  fade: [0.55, 0.98],
-} as const;
-
-/** Must match the breakpoint in gallery.css that puts the words under the picture. */
-const NARROW = "(max-width: 899px)";
 const PLATE_SIZES = "(max-width: 900px) 92vw, 60vw";
-/** ms: how long a step waits for a file that is still loading before it rolls anyway. */
-const WAIT = 4000;
+/** ms: the longest a step waits for its picture or film, with the last one still up. */
+const PATIENCE = { image: 4000, video: 1500 } as const;
 
-const shape = (m: Media) =>
-  ({ "--a": (m.width / m.height).toFixed(4), "--w": `${m.width}px` }) as React.CSSProperties;
-
-/** Resolves once a frame of the reel can be drawn, so it never rolls in empty. */
+/** Resolves once a file on the strip can be drawn, so nothing blank ever slides in. */
 export function fileReady(el: Element | null | undefined): Promise<void> {
   const file = el?.querySelector<HTMLImageElement | HTMLVideoElement>("img, video");
   if (!file) return Promise.resolve();
-  const drawable = file instanceof HTMLVideoElement
+  const video = file instanceof HTMLVideoElement;
+  const drawable = video
     ? new Promise<void>((done) => {
         if (file.readyState >= 2) { done(); return; }
         file.addEventListener("loadeddata", () => done(), { once: true });
         file.addEventListener("error", () => done(), { once: true });
-        file.preload = "auto";
+        // An iPhone loads no frame of a film until it is asked to play.
+        mute(file);
+        file.play().catch(() => undefined);
       })
     : file.decode().catch(() => undefined);
-  return Promise.race([drawable, new Promise<void>((done) => window.setTimeout(done, WAIT))]);
+  return Promise.race([
+    drawable,
+    new Promise<void>((done) => window.setTimeout(done, video ? PATIENCE.video : PATIENCE.image)),
+  ]);
 }
 
-/** Place every frame for the reel turned to `at` (1.5: halfway between the second and the third). */
-function turn(frames: readonly HTMLElement[], at: number) {
-  const sideways = window.matchMedia(NARROW).matches;
-  const size = frames.map((f) => (sideways ? f.offsetWidth : f.offsetHeight));
-  const largest = Math.max(...size);
-  if (!largest) return;
-  const gap = largest * REEL.gap;
-  const radius = (largest + gap) / REEL.curl;
+// React does not reflect `muted` as an attribute, which autoplay policies check.
+const mute = (el: HTMLVideoElement) => { el.muted = true; el.defaultMuted = true; };
 
-  // Where each frame's middle lies along the film, and the point at the front.
-  const middle: number[] = [];
-  size.forEach((s, i) => middle.push(i ? middle[i - 1]! + (size[i - 1]! + s) / 2 + gap : 0));
-  const i = Math.min(Math.floor(at), frames.length - 1);
-  const front = middle[i]! + (at - i) * ((middle[i + 1] ?? middle[i]!) - middle[i]!);
+/** A file that has left the frame, and how many places along the strip it is now. */
+export interface Left { i: number; off: number }
 
-  frames.forEach((f, k) => {
-    const off = Math.abs(k - at);
-    if (off < 0.0005) {
-      // At rest: no transform at all, so the picture is as sharp as it gets.
-      f.style.transform = "none";
-      f.style.opacity = "1";
-      f.style.visibility = "visible";
-      return;
-    }
-    const seen = 1 - gsap.utils.clamp(0, 1, (off - REEL.fade[0]) / (REEL.fade[1] - REEL.fade[0]));
-    f.style.visibility = seen ? "visible" : "hidden";
-    if (!seen) return;
-    const angle = (middle[k]! - front) / radius;
-    const along = Math.sin(angle) * radius, back = (Math.cos(angle) - 1) * radius;
-    f.style.opacity = seen.toFixed(3);
-    f.style.transform = `perspective(${radius * REEL.eye}px) ` + (sideways
-      ? `translate3d(${along}px, 0, ${back}px) rotateY(${angle}rad)`
-      : `translate3d(0, ${along}px, ${back}px) rotateX(${-angle}rad)`);
+/**
+ * How many places from the frame a file is on the strip. Those of the open work
+ * are in their own order; another work's comes in right beside the frame,
+ * however many were skipped to reach it. What has left keeps its place, so
+ * everything on the strip moves as one and it never tears.
+ */
+export function placeOf(seq: readonly Position[], shown: number, trail: readonly Left[], i: number) {
+  if (seq[i]!.ai === seq[shown]!.ai) return seq[i]!.fi - seq[shown]!.fi;
+  const n = seq.length;
+  return trail.find((l) => l.i === i)?.off ?? ((i - shown + n) % n <= n / 2 ? 1 : -1);
+}
+
+interface Props {
+  works: readonly Artwork[];
+  /** Every file of every work, in the order the arrows take them. */
+  seq: readonly Position[];
+  /** Indices into `seq`: the file on show, the one a step waits for, and the last few left. */
+  shown: number;
+  coming: number;
+  trail: readonly Left[];
+  /** Places the whole strip has moved since the work was opened. */
+  at: number;
+  /** The last step was to another work. */
+  crossing: boolean;
+  /** Only the file on show, so it has the network to itself. */
+  alone: boolean;
+}
+
+export default function Plate({ works, seq, shown, coming, trail, at, crossing, alone }: Props) {
+  const pos = seq[shown]!, n = seq.length;
+  const shape = works[pos.ai]!.media[pos.fi]!;
+
+  // On the strip: every file of the work, the next and the one before (of
+  // other works, at its ends) ready to come in, and those still leaving.
+  const strip = seq.flatMap((p, i) => {
+    const mine = p.ai === pos.ai;
+    const near = i === (shown + 1) % n || i === (shown + n - 1) % n;
+    if (i !== shown && i !== coming && alone) return [];
+    if (!mine && !near && i !== coming && !trail.some((l) => l.i === i)) return [];
+    return [{ i, off: placeOf(seq, shown, trail, i), media: works[p.ai]!.media[p.fi]! }];
   });
-}
-
-export default function Plate({ art, fi }: { art: Artwork; fi: number }) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const reel = useRef({ at: fi });
-
-  const draw = () => {
-    const root = rootRef.current;
-    if (root) turn([...root.children] as HTMLElement[], reel.current.at);
-  };
-
-  useLayoutEffect(() => {
-    const r = reel.current, far = Math.abs(fi - r.at);
-    if (!far || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      gsap.killTweensOf(r);
-      r.at = fi;
-      draw();
-      return;
-    }
-    // Stepping on while it still turns: carry on from there instead of starting up again.
-    const moving = gsap.isTweening(r);
-    gsap.to(r, {
-      at: fi,
-      duration: REEL.step + REEL.more * Math.max(0, far - 1),
-      ease: moving ? "power3.out" : "power3.inOut",
-      overwrite: true,
-      onUpdate: draw,
-    });
-  }, [fi]);
-
-  useEffect(() => {
-    const r = reel.current;
-    const sizes = new ResizeObserver(draw);
-    sizes.observe(rootRef.current!);
-    return () => { sizes.disconnect(); gsap.killTweensOf(r); };
-  }, []);
 
   return (
-    <div ref={rootRef} className="gal-lightbox-plate">
-      {art.media.map((m, i) => (
-        <div
-          key={m.src}
-          className={`gal-lightbox-file${i === fi ? " is-on" : ""}`}
-          style={shape(m)}
-          inert={i !== fi}
-        >
-          {m.kind === "image" ? (
-            <Image
-              src={m.src}
-              alt={art.title}
-              width={m.width}
-              height={m.height}
-              sizes={PLATE_SIZES}
-              loading="eager"
-              fetchPriority={i === fi ? "high" : "low"}
-              draggable={false}
-            />
-          ) : (
-            <PlateVideo media={m} on={i === fi} />
-          )}
+    <div className="gal-lightbox-plate">
+      <div
+        className={`gal-lightbox-frame${crossing ? " is-crossing" : ""}`}
+        style={{ "--a": (shape.width / shape.height).toFixed(4), "--w": `${shape.width}px` } as React.CSSProperties}
+      >
+        {/* It moves in one piece, so stepping on mid-slide never opens a gap. */}
+        <div className="gal-lightbox-strip" style={{ "--at": at } as React.CSSProperties}>
+          {strip.map(({ i, off, media }) => (
+            <div
+              key={i}
+              data-file={i}
+              className={`gal-lightbox-file${i === shown ? " is-on" : i === trail[0]?.i ? " is-left" : ""}`}
+              style={{ "--place": at + off } as React.CSSProperties}
+              inert={i !== shown}
+            >
+              <PlateMedia media={media} alt={i === shown ? works[pos.ai]!.title : ""} on={i === shown} />
+            </div>
+          ))}
         </div>
-      ))}
+      </div>
     </div>
   );
 }
 
-/** Plays only while it is the file on show. */
-function PlateVideo({ media, on }: { media: Media; on: boolean }) {
-  const ref = useRef<HTMLVideoElement>(null);
+/** A film plays only while it is the file on show. */
+function PlateMedia({ media, alt, on }: { media: Media; alt: string; on: boolean }) {
+  const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
-    const el = ref.current;
+    const el = video.current;
     if (!el) return;
     if (!on) { el.pause(); return; }
-    // React does not reflect `muted` as an attribute, which autoplay policies check.
-    el.muted = true;
-    el.defaultMuted = true;
+    mute(el);
     el.play().catch(() => undefined);
   }, [on]);
+  if (media.kind === "image") {
+    return (
+      <Image
+        src={media.src}
+        alt={alt}
+        width={media.width}
+        height={media.height}
+        sizes={PLATE_SIZES}
+        loading="eager"
+        fetchPriority={on ? "high" : "low"}
+        draggable={false}
+      />
+    );
+  }
   return (
     <video
-      ref={ref}
+      ref={video}
       src={media.src}
       width={media.width}
       height={media.height}

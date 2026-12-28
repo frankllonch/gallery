@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
+import { flushSync } from "react-dom";
 import type { Artwork, Media } from "@/lib/artwork";
 import Scramble, { scrambleInto } from "@/components/scramble";
 import { BuyBlock, SoldDot, isForSale, isSold, useSold } from "@/components/shop/shop";
-import Plate, { fileReady } from "./plate";
+import Plate, { fileReady, placeOf, type Left, type Position } from "./plate";
 import Menu, { DEFAULT_DENSITY, DENSITIES, type MenuState } from "./menu";
 import { FloatField } from "./float";
 import { SPHERE, SphereField, type ScreenRect } from "./sphere";
@@ -30,8 +31,8 @@ import "./gallery.css";
  *
  * The lightbox, the pointer label and the shop pieces are as before: a work
  * opens over the page blurred behind it, and the arrows step through every
- * file of every work the filters let through, in the sort order. Between files
- * of one work a film reel turns (`plate.tsx`); between works it all fades.
+ * file of every work the filters let through, in the sort order. A step
+ * slides the next picture in (`plate.tsx`); only a new work's words fade.
  */
 
 /* ------------------------------------------------------------- tunables */
@@ -40,8 +41,6 @@ import "./gallery.css";
 const FLIGHT = 750;
 const FLIGHT_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-/** Must match `.gal-lightbox-plate`'s transition in gallery.css. */
-const FADE = 420;
 /** ms: the plate fading in over the landed tile; must match `.gal-lightbox-plate` under `.is-sphere` in gallery.css. */
 const LAND = 280;
 /** Must match `.gal-lightbox`'s opacity transition in gallery.css. */
@@ -104,8 +103,6 @@ const writeHistory = (method: "pushState" | "replaceState", state: object, url: 
 
 /* ------------------------------------------------------------ component */
 
-interface Position { ai: number; fi: number }
-
 /** Where a tile was; off the sphere, also exactly how it was drawn there. */
 type Rect = ScreenRect & { drawn?: { transform: string; opacity: number; height: number } };
 
@@ -160,16 +157,23 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   );
   const firstOf = useCallback((ai: number) => seq.findIndex((p) => p.ai === ai), [seq]);
 
-  /* lightbox state: `shown` is what the plate draws, and lags `target` by one fade */
+  /* lightbox state: `shown` is what the plate draws, and lags `target` until its picture is there */
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
-  const [changing, setChanging] = useState(false);
+  /** The file a step is waiting for. */
+  const [coming, setComing] = useState(-1);
+  /** The last few files left, still sliding out. */
+  const [trail, setTrail] = useState<readonly Left[]>([]);
+  const [stripAt, setStripAt] = useState(0);
+  /** `trail`, for the handlers. */
+  const leaving = useRef<readonly Left[]>([]);
+  /** The last step was to another work. */
+  const [crossing, setCrossing] = useState(false);
   const [shown, setShown] = useState(0);
   const target = useRef(0);
   /** `shown`, for the handlers. */
   const onPlate = useRef(0);
   const ticket = useRef(0);
-  const pending = useRef(0);
   const teardown = useRef(0);
   const shownRef = useRef(false);
   /**
@@ -469,13 +473,12 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
 
   /** Where a work's tile covers the plate: the plate itself, at the cover's proportions. */
   const plateRect = (slug: string): ScreenRect | null => {
-    // The plate's middle and the file's own height: the reel may be mid-turn.
-    const r = boxRef.current?.querySelector(".gal-lightbox-plate")?.getBoundingClientRect();
-    const height = boxRef.current?.querySelector<HTMLElement>(".gal-lightbox-file.is-on")?.offsetHeight;
+    // The frame, not the picture in it, which may be mid-slide.
+    const r = boxRef.current?.querySelector(".gal-lightbox-frame")?.getBoundingClientRect();
     const cover = visible[indexOf.get(slug) ?? -1]?.cover;
-    if (!r || !height || !cover) return null;
-    const width = height * (cover.width / cover.height);
-    return { left: r.left + (r.width - width) / 2, top: r.top + (r.height - height) / 2, width, height };
+    if (!r || !r.height || !cover) return null;
+    const width = r.height * (cover.width / cover.height);
+    return { left: r.left + (r.width - width) / 2, top: r.top, width, height: r.height };
   };
 
   /** Swap the landed tile for the plate, now showing the same thing in the same place. */
@@ -529,28 +532,34 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     // The URL is written once a step has settled, not once per keypress: a
     // held arrow key repeats at ~30 Hz, well past what WebKit allows.
     const settle = () => {
+      const from = onPlate.current;
+      if (!animate) { leaving.current = []; setStripAt(0); }
+      else if (from !== wrapped) {
+        const step = placeOf(seq, from, leaving.current, wrapped);
+        setStripAt((at) => at + step);
+        leaving.current = [{ i: from, off: 0 }, ...leaving.current]
+          .filter((l) => l.i !== wrapped)
+          .map((l) => ({ i: l.i, off: l.off - step }))
+          .filter((l, k, all) => all.findIndex((o) => o.i === l.i) === k)
+          .slice(0, 4);
+      }
+      setTrail(leaving.current);
+      setCrossing(animate && seq[from]?.ai !== seq[wrapped]!.ai);
       onPlate.current = wrapped;
       setShown(wrapped);
-      setChanging(false);
       const hash = hashFor(wrapped);
       if (location.hash !== hash) writeHistory("replaceState", { gal: true }, hash);
     };
     if (!animate || reduce) { settle(); return; }
-    // Another file of the work on the plate: nothing fades, the reel turns
-    // as soon as that file can be drawn.
-    const next = seq[wrapped]!;
-    if (seq[onPlate.current]?.ai === next.ai) {
-      window.clearTimeout(pending.current);
-      setChanging(false);
-      const file = boxRef.current?.querySelectorAll(".gal-lightbox-file")[next.fi];
-      void fileReady(file).then(() => { if (mine === ticket.current) settle(); });
-      return;
-    }
-    // One transition per action, and only one in flight: a newer navigation
-    // takes a new ticket and this one lapses instead of racing it.
-    setChanging(true);
-    window.clearTimeout(pending.current);
-    pending.current = window.setTimeout(() => { if (mine === ticket.current) settle(); }, FADE);
+    // On the strip at once, just out of sight, so that it loads; it slides in
+    // when it can be drawn. A newer step takes a new ticket and this one
+    // lapses instead of racing it.
+    flushSync(() => setComing(wrapped));
+    const file = boxRef.current?.querySelector(`[data-file="${wrapped}"]`);
+    void fileReady(file).then(() => {
+      if (mine === ticket.current && shownRef.current) settle();
+      else if (onPlate.current !== wrapped) file?.querySelector("video")?.pause();
+    });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seq, visible]);
 
@@ -571,6 +580,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       flight.current = { slug: visible[ai]!.slug };
       setFlying(true);
     }
+    setComing(-1);
     setMounted(true);
     document.documentElement.classList.add("gal-locked");
     target.current = -1;
@@ -601,10 +611,8 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       setFlying(true);
     }
     ticket.current++;
-    window.clearTimeout(pending.current);
     window.clearTimeout(teardown.current);
     setIsOpen(false);
-    setChanging(false);
     document.documentElement.classList.remove("gal-locked");
     // Held until the fade has finished, or the painting vanishes mid-close.
     teardown.current = window.setTimeout(() => { setMounted(false); setFlying(false); }, view === "sphere" ? SPHERE.dive + 80 : CLOSE);
@@ -675,7 +683,6 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   // the lock must not either. (Kept apart from the listeners above, whose
   // effect re-runs on every filter change.)
   useEffect(() => () => {
-    window.clearTimeout(pending.current);
     window.clearTimeout(teardown.current);
     document.documentElement.classList.remove("gal-locked");
   }, []);
@@ -802,7 +809,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
         <div
           ref={boxRef}
           tabIndex={-1}
-          className={`gal-lightbox${isOpen ? " is-open" : ""}${changing ? " is-changing" : ""}${flying ? " is-flying" : ""}`}
+          className={`gal-lightbox${isOpen ? " is-open" : ""}${flying ? " is-flying" : ""}`}
           role="dialog"
           aria-modal="true"
           aria-label={art.title}
@@ -813,34 +820,37 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
           <button type="button" className="gal-lightbox-close" onClick={() => close(true)}><Scramble text="Close" /></button>
           <button type="button" className="gal-lightbox-nav gal-lightbox-prev" aria-label="Previous" onClick={() => show(target.current - 1, true)}>←</button>
 
-          <Plate key={art.slug} art={art} fi={pos.fi} />
+          <Plate works={visible} seq={seq} shown={seq[shown] ? shown : 0} coming={coming} trail={trail} at={stripAt} crossing={crossing} alone={flying} />
 
           <div className="gal-lightbox-caption">
-            <div className="gal-lightbox-title"><Scramble text={`${art.title}${art.year ? `, ${art.year}` : ""}`} /></div>
-            {art.description && <div className="gal-lightbox-desc"><Scramble text={art.description} /></div>}
-            {art.size && <div className="gal-lightbox-meta"><div><Scramble text={art.size} /></div></div>}
-            <BuyBlock art={art} sold={sold} />
-            {art.media.length > 1 && (
-              <div className="gal-lightbox-thumbs" role="group" aria-label="Files of this work">
-                {art.media.map((m, fi) => (
-                  <button
-                    key={m.src}
-                    type="button"
-                    className={`gal-lightbox-thumb${fi === pos.fi ? " is-active" : ""}`}
-                    aria-label={`${m.kind === "video" ? "Video" : "Photo"} ${fi + 1} of ${art.media.length}`}
-                    aria-pressed={fi === pos.fi}
-                    onClick={() => show(firstOf(pos.ai) + fi, true)}
-                  >
-                    {m.kind === "image"
-                      ? <Image src={m.src} alt="" width={m.width} height={m.height} sizes="48px" />
-                      // `#t=` makes WebKit paint a first frame it would otherwise leave black.
-                      : <video src={`${m.src}#t=0.001`} muted playsInline preload="metadata" ref={mute} />}
-                  </button>
-                ))}
+            {/* Keyed on the work: its words fade in, and stay put between its files. */}
+            <div key={art.slug} className="gal-lightbox-words">
+              <div className="gal-lightbox-title"><Scramble text={`${art.title}${art.year ? `, ${art.year}` : ""}`} /></div>
+              {art.description && <div className="gal-lightbox-desc"><Scramble text={art.description} /></div>}
+              {art.size && <div className="gal-lightbox-meta"><div><Scramble text={art.size} /></div></div>}
+              <BuyBlock art={art} sold={sold} />
+              {art.media.length > 1 && (
+                <div className="gal-lightbox-thumbs" role="group" aria-label="Files of this work">
+                  {art.media.map((m, fi) => (
+                    <button
+                      key={m.src}
+                      type="button"
+                      className={`gal-lightbox-thumb${fi === pos.fi ? " is-active" : ""}`}
+                      aria-label={`${m.kind === "video" ? "Video" : "Photo"} ${fi + 1} of ${art.media.length}`}
+                      aria-pressed={fi === pos.fi}
+                      onClick={() => show(firstOf(pos.ai) + fi, true)}
+                    >
+                      {m.kind === "image"
+                        ? <Image src={m.src} alt="" width={m.width} height={m.height} sizes="48px" />
+                        // `#t=` makes WebKit paint a first frame it would otherwise leave black.
+                        : <video src={`${m.src}#t=0.001`} muted playsInline preload="metadata" ref={mute} />}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="gal-lightbox-count">
+                <Scramble text={`${pos.ai + 1} of ${visible.length}${art.media.length > 1 ? ` · ${pos.fi + 1} / ${art.media.length}` : ""}`} />
               </div>
-            )}
-            <div className="gal-lightbox-count">
-              <Scramble text={`${pos.ai + 1} of ${visible.length}${art.media.length > 1 ? ` · ${pos.fi + 1} / ${art.media.length}` : ""}`} />
             </div>
           </div>
 

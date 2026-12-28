@@ -528,8 +528,6 @@ html.head-cursor .gal-cursor.is-low .gal-cursor-label {
   position: fixed;
   inset: 0;
   z-index: 300;
-  /* The film rolls in from past the edge of the screen. */
-  overflow: clip;
   display: grid;
   grid-template-columns: auto var(--caption) 1fr var(--caption) auto;
   align-items: center;
@@ -596,46 +594,83 @@ html.head-cursor .gal-cursor.is-low .gal-cursor-label {
   grid-column: 3;
   display: grid;
   place-items: center;
+  /* Always this tall, so the words under it on a phone never move. */
+  height: 74vh;
   min-width: 0;
-  min-height: 0;
+  container-type: size;
   transition: opacity 0.42s var(--gal-ease);
 }
 
-.gal-lightbox.is-changing .gal-lightbox-plate,
-.gal-lightbox.is-changing .gal-lightbox-caption {
-  opacity: 0;
+/*
+ * One frame, the shape of the file on show (`--a`, and no wider than the file,
+ * `--w`), over a strip of files side by side (plate.tsx). Sized before the
+ * file is there: from the sphere a work is already flying to its place.
+ */
+.gal-lightbox-frame {
+  position: relative;
+  overflow: clip;
+  width: min(100cqw, 100cqh * var(--a), var(--w));
+  height: min(100cqw / var(--a), 100cqh, var(--w) / var(--a));
+  transition: width 0.6s var(--gal-ease), height 0.6s var(--gal-ease);
 }
 
-/*
- * The files of a work are the frames of a film, all in the same place here;
- * plate.tsx turns them round its reel. The plate keeps the room of the tallest,
- * so the words under it on a phone stay put. Sizes come from the proportions
- * alone, so nothing waits for a file: from the sphere a work is already flying
- * to its place.
- */
-.gal-lightbox-plate {
-  --plate-h: 74vh;
+/* To another work: the two change places first, then the frame reshapes. */
+.gal-lightbox-frame.is-crossing {
+  transition-delay: 0.3s;
+}
+
+/* A work is flying to the frame: it must already be where it will be. */
+.gal-lightbox.is-flying .gal-lightbox-frame,
+.gal-lightbox.is-flying .gal-lightbox-strip {
+  transition: none;
+}
+
+.gal-lightbox-strip {
+  position: absolute;
+  inset: 0;
+  transform: translateX(calc(var(--at) * -100%));
+  transition: transform 0.6s var(--gal-ease);
 }
 
 .gal-lightbox-file {
-  grid-area: 1 / 1;
-  width: min(100%, var(--w), var(--plate-h) * var(--a));
-  aspect-ratio: var(--a);
+  position: absolute;
+  inset: 0;
+  left: calc(var(--place) * 100%);
+  width: 100%;
 }
 
-.gal-lightbox-file img,
-.gal-lightbox-file video {
+.gal-lightbox-file.is-left {
+  z-index: 1;
+}
+
+.gal-lightbox-file.is-on {
+  z-index: 2;
+}
+
+.gal-lightbox-file :is(img, video) {
   display: block;
   width: 100%;
   height: 100%;
   max-width: none;
+  /* Exact at rest; until the frame has the file's shape it crops instead of squashing. */
+  object-fit: cover;
 }
 
 .gal-lightbox-caption {
   grid-column: 4;
   font-size: 0.85rem;
   line-height: 1.45;
-  transition: opacity 0.42s var(--gal-ease);
+}
+
+/* A new work's words fade in; between files of the same one they stay put. */
+.gal-lightbox-words {
+  animation: gal-words 0.5s ease both;
+}
+
+@keyframes gal-words {
+  from {
+    opacity: 0;
+  }
 }
 
 .gal-lightbox-title {
@@ -716,8 +751,9 @@ html.head-cursor .gal-cursor.is-low .gal-cursor-label {
 @media (max-width: 899px) {
   .gal-lightbox {
     grid-template-columns: auto 1fr auto;
-    grid-template-rows: 1fr auto;
-    align-content: center;
+    /* From the top, so the picture stays put whatever length the words are. */
+    grid-template-rows: auto 1fr;
+    align-items: start;
   }
   .gal-lightbox-plate {
     grid-column: 1 / -1;
@@ -742,7 +778,7 @@ html.head-cursor .gal-cursor.is-low .gal-cursor-label {
     min-height: 44px;
   }
   .gal-lightbox-plate {
-    --plate-h: 58vh;
+    height: 58vh;
   }
 }
 
