@@ -3,27 +3,30 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import type { Artwork, Media } from "@/lib/artwork";
+import { reportWorks } from "@/lib/intro";
 import Scramble, { scrambleInto } from "@/components/scramble";
 import { BuyBlock, SoldDot, isForSale, isSold, useSold } from "@/components/shop/shop";
-import Menu, { DEFAULT_DENSITY, DENSITIES, type MenuState } from "./menu";
+import Panel, { DEFAULT_DENSITY, DENSITIES, type MenuState } from "./panel";
 import { FloatField } from "./float";
-import { SPHERE, SphereField, type ScreenRect } from "./sphere";
+import { WORLD, World, type ScreenRect } from "./world";
 import "./gallery.css";
 
 /**
- * The gallery. Three views of the same tiles, of which the menu offers only
- * the sphere for now (`VIEWS` in menu.tsx):
+ * The gallery. Three views of the same tiles, of which the panel offers only
+ * the world for now (`VIEWS` in panel.tsx):
  *
+ * - World (the default): the works on a globe over an endless ground, to move
+ *   about in freely (`world.ts`). A work flies out of it into the lightbox, and
+ *   back on closing.
  * - Float: every work drifting on a black canvas bigger than
  *   the screen. They bump into each other and never overlap; you can pick one
  *   up and throw it, drag the background (or scroll) to look around, and
  *   click a work to open it (`float.ts`).
  * - Grid: justified rows that fill the width, ported from the Claudia
- *   Valsells site's /artwork/ page, with three sizes.
- * - Sphere (the default): the works on a globe to turn and zoom (`sphere.ts`). A work
- *   flies off it into the lightbox, and back onto it on closing.
+ *   Valsells site's /artwork/ page, with three sizes. Also what a browser
+ *   without WebGL gets.
  *
- * Switching flies each work from where it is to where it goes. The filters
+ * Switching between the float and the grid flies each work across. The filters
  * (kind, medium, year, for sale) apply to every view; the tiles are never unmounted,
  * a filtered-out work just sinks out, so the float keeps its arrangement.
  *
@@ -34,13 +37,13 @@ import "./gallery.css";
 
 /* ------------------------------------------------------------- tunables */
 
-/** ms: the flight into the float or the grid (the sphere gathers at its own pace). */
+/** ms: the flight into the float or the grid. */
 const FLIGHT = 750;
 const FLIGHT_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 /** Must match `.gal-lightbox-plate`'s transition in gallery.css. */
 const FADE = 420;
-/** ms: the plate fading in over the landed tile; must match `.gal-lightbox-plate` under `.is-sphere` in gallery.css. */
+/** ms: the plate fading in over the landed tile; must match `.gal-lightbox-plate` under `.is-world` in gallery.css. */
 const LAND = 280;
 /** Must match `.gal-lightbox`'s opacity transition in gallery.css. */
 const CLOSE = 620;
@@ -105,9 +108,6 @@ const writeHistory = (method: "pushState" | "replaceState", state: object, url: 
 
 interface Position { ai: number; fi: number }
 
-/** Where a tile was; off the sphere, also exactly how it was drawn there. */
-type Rect = ScreenRect & { drawn?: { transform: string; opacity: number; height: number } };
-
 export default function Gallery({ items }: { items: readonly Artwork[] }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -116,14 +116,16 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   const labelRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<FloatField | null>(null);
-  const sphereRef = useRef<SphereField | null>(null);
+  const worldRef = useRef<World | null>(null);
+  /** The same, for the panel, once it exists. */
+  const [world, setWorld] = useState<World | null>(null);
   const tileEls = useRef(new Map<string, HTMLElement>());
   /** Where each tile was on screen just before the view changed, for the flight. */
-  const flipFrom = useRef<Map<string, Rect> | null>(null);
+  const flipFrom = useRef<Map<string, ScreenRect> | null>(null);
   const onTapRef = useRef<(slug: string) => void>(() => undefined);
 
   const [menu, setMenu] = useState<MenuState>({
-    view: "sphere", kind: "all", medium: "all", year: null, avail: "all", sort: "new", density: DEFAULT_DENSITY,
+    view: "world", kind: "all", medium: "all", year: null, avail: "all", sort: "new", density: DEFAULT_DENSITY,
   });
   const { view, kind, medium, year, avail, sort, density } = menu;
   const sold = useSold();
@@ -170,7 +172,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   const teardown = useRef(0);
   const shownRef = useRef(false);
   /**
-   * A work is on its way between the sphere and the lightbox: the plate stays
+   * A work is on its way between the world and the lightbox: the plate stays
    * hidden, because the tile itself is what is seen flying.
    */
   const [flying, setFlying] = useState(false);
@@ -187,27 +189,26 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   /* ------------------------------------------------- views and filters */
 
   const rectsOf = (slugs: Iterable<string>) => {
-    const out = new Map<string, Rect>();
+    const out = new Map<string, ScreenRect>();
     for (const s of slugs) {
       const el = tileEls.current.get(s);
       if (!el) continue;
       const r = el.getBoundingClientRect();
-      const drawn = sphereRef.current?.styleOf(s) ?? undefined;
-      out.set(s, { left: r.left, top: r.top, width: r.width, height: r.height, drawn });
+      out.set(s, { left: r.left, top: r.top, width: r.width, height: r.height });
     }
     return out;
   };
 
   const set = (patch: Partial<MenuState>) => {
-    // The sphere rearranges itself around a filter or a sort. The float cannot, so there they take you to the grid.
+    // The world rearranges itself around a filter. The float cannot, so there they take you to the grid.
     if (view === "float" && (patch.kind !== undefined || patch.medium !== undefined || patch.year !== undefined || patch.avail !== undefined || patch.sort !== undefined)) {
       patch = { ...patch, view: "grid" };
     }
     if (patch.view && patch.view !== view) {
-      // Note where every visible work is now; the layout effect flies them from here.
-      flipFrom.current = rectsOf(visible.map((a) => a.slug));
+      // Note where every visible work is now; the layout effect flies them from here. The world comes and goes at once.
+      flipFrom.current = view === "world" || patch.view === "world" ? null : rectsOf(visible.map((a) => a.slug));
       if (view === "float") fieldRef.current?.park();
-      if (view === "sphere") sphereRef.current?.park();
+      if (view === "world") worldRef.current?.park();
     }
     setMenu((m) => ({ ...m, ...patch }));
   };
@@ -216,55 +217,52 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   // runs first); the view decides whether it runs.
   useEffect(() => () => {
     fieldRef.current?.destroy(); fieldRef.current = null;
-    sphereRef.current?.destroy(); sphereRef.current = null;
+    worldRef.current?.destroy(); worldRef.current = null;
   }, []);
 
   const activeKeys = useMemo(() => new Set(visible.map((a) => a.slug)), [visible]);
 
-  /** The works that are on the sphere, in order, as it wants them. */
-  const sphereItems = () => visible.flatMap((a) => {
+  /** The works that are in the world, in order, as it wants them. */
+  const worldItems = () => visible.flatMap((a) => {
     const el = tileEls.current.get(a.slug);
     return el ? [{ key: a.slug, el, aspect: a.cover.width / a.cover.height }] : [];
   });
-  const onSphere = useRef("");
+  const inWorld = useRef("");
   const onHoverRef = useRef<(el: HTMLElement | null) => void>(() => undefined);
-  const makeSphere = (stage: HTMLElement, world: HTMLElement) =>
-    new SphereField(stage, world, (slug) => onTapRef.current(slug), (el) => onHoverRef.current(el));
-
-  // Once the page has settled, get the works' pictures ready for the sphere,
-  // so that choosing it has nothing left to load.
-  useEffect(() => {
-    const t = window.setTimeout(() => {
-      const stage = stageRef.current, world = gridRef.current;
-      if (stage && world) (sphereRef.current ??= makeSphere(stage, world)).warm(tileEls.current);
-    }, 2500);
-    return () => window.clearTimeout(t);
-  }, []);
 
   useLayoutEffect(() => {
-    const stage = stageRef.current, world = gridRef.current;
-    if (!stage || !world) return;
+    const stage = stageRef.current, field = gridRef.current;
+    if (!stage || !field) return;
     const first = flipFrom.current;
     flipFrom.current = null;
     const html = document.documentElement;
     const slugs = [...activeKeys];
 
-    if (view === "sphere") {
+    if (view === "world") {
       html.classList.add("gal-floating");
       window.scrollTo(0, 0);
-      world.style.transform = "";
-      const sphere = sphereRef.current ??= makeSphere(stage, world);
-      onSphere.current = slugs.join();
-      sphere.place(sphereItems(), motion ? first : null);
+      const made = worldRef.current ??= new World(stage, field, (slug) => onTapRef.current(slug), (el) => onHoverRef.current(el));
+      if (!made.ok) {
+        // No WebGL here: the grid shows the same works.
+        made.destroy();
+        worldRef.current = null;
+        reportWorks(1, 1); // there is nothing for the intro to wait for
+        setMenu((m) => ({ ...m, view: "grid" }));
+        return;
+      }
+      setWorld(made);
+      field.style.transform = "";
+      inWorld.current = slugs.join();
+      made.place(worldItems());
       setReady(true);
       return;
     }
 
     if (view === "float") {
-      const field = fieldRef.current ??= new FloatField(stage, world, (slug) => onTapRef.current(slug));
+      const float = fieldRef.current ??= new FloatField(stage, field, (slug) => onTapRef.current(slug));
       html.classList.add("gal-floating");
       window.scrollTo(0, 0);
-      field.place(
+      float.place(
         items.flatMap((a) => {
           const el = tileEls.current.get(a.slug);
           return el ? [{ key: a.slug, el, aspect: a.cover.width / a.cover.height }] : [];
@@ -272,31 +270,29 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
         activeKeys,
       );
       setReady(true);
-      field.start();
+      float.start();
       if (!first || !motion) return;
       // From another view: each work flies from where it was to its place on the canvas.
-      field.freeze(true);
+      float.freeze(true);
       const stageBox = stage.getBoundingClientRect();
       for (const s of slugs) {
-        const f = first.get(s), el = tileEls.current.get(s), to = field.transformOf(s), at = field.screenRect(s);
+        const f = first.get(s), el = tileEls.current.get(s), to = float.transformOf(s), at = float.screenRect(s);
         if (!f || !el || !to || !at) continue;
         el.animate(
           [
-            f.drawn
-              ? { transform: f.drawn.transform, opacity: f.drawn.opacity }
-              : { transform: `translate3d(${f.left - stageBox.left}px, ${f.top - stageBox.top}px, 0) scale(${f.width / at.w})`, opacity: 1 },
+            { transform: `translate3d(${f.left - stageBox.left}px, ${f.top - stageBox.top}px, 0) scale(${f.width / at.w})`, opacity: 1 },
             { transform: to, opacity: 1 },
           ],
           { duration: FLIGHT, easing: FLIGHT_EASE },
         );
       }
-      const t = window.setTimeout(() => field.freeze(false), FLIGHT);
+      const t = window.setTimeout(() => float.freeze(false), FLIGHT);
       return () => window.clearTimeout(t);
     }
 
     // Grid: the page scrolls again and the tiles go back into the flow.
     html.classList.remove("gal-floating");
-    world.style.transform = "";
+    field.style.transform = "";
     for (const el of tileEls.current.values()) el.style.transform = "";
     window.scrollTo(0, 0);
     if (!first || !motion) return;
@@ -306,10 +302,8 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       if (!f || !l || !el || !l.width) continue;
       el.animate(
         [
-          f.drawn
-            ? { transform: `translate(${-l.left}px, ${-l.top}px) ${f.drawn.transform} scale(${f.drawn.height / l.height})`, transformOrigin: "0 0", opacity: f.drawn.opacity }
-            : { transform: `translate3d(${f.left - l.left}px, ${f.top - l.top}px, 0) scale(${f.width / l.width})`, opacity: 1 },
-          { transform: "none", transformOrigin: f.drawn ? "0 0" : undefined, opacity: 1 },
+          { transform: `translate3d(${f.left - l.left}px, ${f.top - l.top}px, 0) scale(${f.width / l.width})`, opacity: 1 },
+          { transform: "none", opacity: 1 },
         ],
         { duration: FLIGHT, easing: FLIGHT_EASE },
       );
@@ -319,13 +313,13 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   }, [view]);
 
   // A filter change: in the float the filtered-out works sink and stop colliding.
-  // The sphere is made of the works that are let through, so they move to their new places in it.
+  // The globe is made of the works that are let through, so they move to their new places on it.
   useEffect(() => {
     fieldRef.current?.setActive(activeKeys);
     const keys = [...activeKeys].join();
-    if (view !== "sphere" || onSphere.current === keys) return;
-    onSphere.current = keys;
-    sphereRef.current?.place(sphereItems(), "here");
+    if (view !== "world" || inWorld.current === keys) return;
+    inWorld.current = keys;
+    worldRef.current?.place(worldItems());
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKeys, view]);
 
@@ -352,8 +346,8 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     if (!root) return;
     const videos = [...root.querySelectorAll<HTMLVideoElement>(".gal-tile video")];
     if (!videos.length) return;
-    // The sphere plays its own: the ones on the near side.
-    if (view === "sphere" && sphereRef.current?.painted) return;
+    // The world plays its own: the ones in sight.
+    if (view === "world") return;
     if (mounted || !motion) {
       for (const v of videos) v.pause();
       return;
@@ -422,7 +416,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       }
       if (!frame) frame = requestAnimationFrame(tick);
     };
-    // The painted sphere says itself what is under the pointer.
+    // The world says itself what is under the pointer.
     onHoverRef.current = name;
 
     const onMove = (event: PointerEvent) => {
@@ -432,7 +426,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       // Start where the pointer already is, or the label swoops in from 0,0.
       if (!placed) { placed = true; x = targetX; y = targetY; }
 
-      if (sphereRef.current?.painted) {
+      if (worldRef.current?.painted) {
         if (active) { x = targetX; y = targetY; }
         if (!frame) frame = requestAnimationFrame(tick);
         return;
@@ -479,17 +473,17 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     setFlying(false);
     // The plate fades in over the tile, which only looks like it sharpening.
     window.setTimeout(() => {
-      if (shownRef.current && !flight.current) sphereRef.current?.handOver();
+      if (shownRef.current && !flight.current) worldRef.current?.handOver();
     }, LAND);
   };
 
-  // The lightbox is laid out: send the work from the sphere to its place in it.
+  // The lightbox is laid out: send the work from the world to its place in it.
   useLayoutEffect(() => {
     const f = flight.current;
     if (!f || !flying || !shownRef.current) return;
     const rect = plateRect(f.slug), el = plateMedia();
     if (!rect || !el) { land(); return; }
-    sphereRef.current?.open(f.slug, rect, () => {
+    worldRef.current?.open(f.slug, rect, () => {
       // Landed; but the full-size file may still be on its way.
       const go = () => { if (flight.current === f) land(); };
       const slow = window.setTimeout(go, 4000);
@@ -551,7 +545,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     // before this one, and would otherwise empty the plate under it.
     window.clearTimeout(teardown.current);
     shownRef.current = true;
-    if (view === "sphere") {
+    if (view === "world") {
       flight.current = { slug: visible[ai]!.slug };
       setFlying(true);
     }
@@ -573,7 +567,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   const close = useCallback((restore: boolean) => {
     if (!shownRef.current) return;
     shownRef.current = false;
-    if (view === "sphere") {
+    if (view === "world") {
       // Still on its way in: turn round. Otherwise the plate's work flies home.
       const inbound = flight.current;
       flight.current = null;
@@ -581,7 +575,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
       const slug = inbound?.slug ?? (p ? visible[p.ai]!.slug : "");
       const video = plateMedia(), tile = tileEls.current.get(slug)?.querySelector("video");
       if (!inbound && tile && p?.fi === 0 && video instanceof HTMLVideoElement) tile.currentTime = video.currentTime;
-      sphereRef.current?.close(slug, inbound ? null : plateRect(slug), p?.fi === 0 && !inbound && video instanceof HTMLVideoElement ? video : undefined);
+      worldRef.current?.close(slug, inbound ? null : plateRect(slug), p?.fi === 0 && !inbound && video instanceof HTMLVideoElement ? video : undefined);
       setFlying(true);
     }
     ticket.current++;
@@ -591,7 +585,7 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     setChanging(false);
     document.documentElement.classList.remove("gal-locked");
     // Held until the fade has finished, or the painting vanishes mid-close.
-    teardown.current = window.setTimeout(() => { setMounted(false); setFlying(false); }, view === "sphere" ? SPHERE.dive + 80 : CLOSE);
+    teardown.current = window.setTimeout(() => { setMounted(false); setFlying(false); }, view === "world" ? WORLD.dive + 80 : CLOSE);
     // Escape and Close leave history as they found it: the lightbox's entry
     // goes, and the popstate that follows finds nothing open and does nothing.
     if (restore) history.back();
@@ -606,9 +600,9 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
     if (isOpen || !restoreTo.current) return;
     const slug = restoreTo.current;
     restoreTo.current = "";
-    // On the sphere the work is mid-flight: no focus ring round it (the next Tab brings it back).
+    // In the world the work is mid-flight: no focus ring round it (the next Tab brings it back).
     const quiet: FocusOptions & { focusVisible?: boolean } = { preventScroll: true };
-    if (view === "sphere") quiet.focusVisible = false;
+    if (view === "world") quiet.focusVisible = false;
     gridRef.current?.querySelector<HTMLElement>(`[data-slug="${CSS.escape(slug)}"]`)?.focus(quiet);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
@@ -712,17 +706,18 @@ export default function Gallery({ items }: { items: readonly Artwork[] }) {
   return (
     <div ref={rootRef} className={`gal is-${view}${hasCursor ? " has-cursor" : ""}`}>
       <h1 className="sr-only">Gallery</h1>
-      {/* Without scripting nothing turns or floats: show the works as a plain grid. */}
+      {/* Without scripting there is no world: show the works as a plain grid. */}
       <noscript>
         <style>{`.gal-stage{position:static!important;height:auto!important;overflow:visible!important}.gal .gal-field{position:static!important;opacity:1!important;display:flex;flex-wrap:wrap;gap:2rem;padding:7rem 2rem 2rem}.gal .gal-tile{position:relative!important;height:auto!important}`}</style>
       </noscript>
 
-      <Menu
+      <Panel
         {...menu}
         years={years}
         shown={visible.length}
         total={items.length}
         inert={isOpen}
+        world={world}
         set={set}
       />
 

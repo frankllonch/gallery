@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, memo, useEffect, useRef } from "react";
 import { gsap } from "gsap";
 import { ScrambleTextPlugin } from "gsap/ScrambleTextPlugin";
 
@@ -27,7 +27,8 @@ export const SCRAMBLE = {
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export default function Scramble({ text }: { text: string }) {
+/** Remembered: the panel renders with every step of a slider, and its words do not change. */
+export default memo(function Scramble({ text }: { text: string }) {
   const rootRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -87,7 +88,7 @@ export default function Scramble({ text }: { text: string }) {
       </span>
     </span>
   );
-}
+});
 
 /** Put `text` in an element, all of it scrambling into place. For the pointer label, which is always under the pointer. */
 export function scrambleInto(el: HTMLElement, text: string) {

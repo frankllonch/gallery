@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "Paintings, drawings and animations by Frank Llonch.",
 };
 
-/* The menu lives inside the gallery (components/gallery/menu.tsx): it drives its views and filters. */
+/* The menu lives inside the gallery (components/gallery/panel.tsx): it drives the world and the filters. */
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>

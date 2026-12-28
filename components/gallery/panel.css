@@ -1,0 +1,612 @@
+/*
+ * The control panel, after the industrial software of the eighties: one size
+ * of type in two weights, hard hairlines, reverse video for whatever is on,
+ * and bars made of cells. No shades and no round corners; the inks are the
+ * tshirt's (app/globals.css).
+ */
+
+.ctl,
+.ctl-hud {
+  --panel-w: 320px; /* must match WIDTH in panel.tsx */
+  --cell: 5px;
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.ctl {
+  background: var(--sheet);
+}
+
+.ctl button,
+.ctl a,
+.ctl input,
+.ctl select,
+.ctl-hud button {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ctl i,
+.ctl-hud i {
+  font-style: normal;
+  color: var(--ink-soft);
+}
+
+.ctl-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 70;
+  width: var(--panel-w);
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 0.35s steps(7), visibility 0s;
+}
+
+.ctl-panel.is-away {
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform 0.35s steps(7), visibility 0s 0.35s;
+}
+
+/* A cross over the panel: the head would sit on the very thing it points at. */
+html.over-panel .face {
+  opacity: 0;
+}
+
+html.head-cursor .ctl,
+html.head-cursor .ctl * {
+  cursor: crosshair !important;
+}
+
+/* ---------------------------------------------------------------- bars */
+
+.ctl-title,
+.ctl-group > summary {
+  background: var(--ink);
+  color: var(--sheet);
+  font-weight: 700;
+}
+
+.ctl-title {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 12px;
+}
+
+.ctl-title button:hover,
+.ctl-title a:hover {
+  text-decoration: underline;
+}
+
+.ctl-status {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 12px;
+  border-top: 1px solid var(--ink);
+}
+
+/* ------------------------------------------------------------- buttons */
+
+.ctl .ctl-btn,
+.ctl-pad .ctl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 22px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+}
+
+.ctl .ctl-btn:hover {
+  border-color: var(--ink);
+}
+
+.ctl .ctl-btn.is-on,
+.ctl .ctl-btn:active,
+.ctl-pad .ctl-btn:active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--sheet);
+}
+
+.ctl .ctl-btn:disabled {
+  color: var(--ink-soft);
+  border-style: dashed;
+  background: none;
+}
+
+.ctl :focus-visible,
+.ctl-hud :focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.ctl-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ctl-even > * {
+  flex: 1 1 0;
+}
+
+/* ------------------------------------------------------------ position */
+
+.ctl-nav {
+  flex: none;
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+}
+
+.ctl-where {
+  display: flex;
+  justify-content: space-between;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.ctl-where > div {
+  display: grid;
+  align-content: space-between;
+}
+
+.ctl-axis {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ctl-axis .ctl-btn {
+  width: 26px;
+  padding: 0;
+  touch-action: none;
+}
+
+.ctl .ctl-dial {
+  width: 10ch;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  cursor: text;
+}
+
+.ctl-radar {
+  width: 88px;
+  height: 88px;
+  border: 1px solid var(--ink);
+  color: var(--ink);
+}
+
+.ctl-readings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 20px;
+}
+
+.ctl-readings > div,
+.ctl-target {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ctl-readings b,
+.ctl-target b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.ctl-target b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ctl .ctl-readings .ctl-dial {
+  width: 8ch;
+  font-size: inherit;
+  letter-spacing: inherit;
+  text-align: right;
+}
+
+/* --------------------------------------------------------------- pages */
+
+.ctl-pages {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(var(--n), 1fr);
+  border-block: 1px solid var(--ink);
+}
+
+.ctl-pages button {
+  display: grid;
+  justify-items: start;
+  padding: 3px 0 4px 7px;
+  letter-spacing: 0;
+}
+
+.ctl-pages button + button {
+  border-left: 1px solid var(--line);
+}
+
+.ctl-pages button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ctl-pages button.is-on {
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.ctl-pages button.is-on i {
+  color: inherit;
+}
+
+.ctl-page {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ink) transparent;
+}
+
+.ctl-choice {
+  display: grid;
+  gap: 5px;
+  padding: 9px 12px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ctl-choice .ctl-key {
+  color: var(--ink-soft);
+}
+
+.ctl-group > summary {
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 12px;
+  margin-top: 1px;
+  cursor: pointer;
+}
+
+.ctl-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ctl-group > summary::after {
+  content: "+";
+}
+
+.ctl-group[open] > summary::after {
+  content: "-";
+}
+
+.ctl-list {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+}
+
+.ctl-list .ctl-btn {
+  justify-content: flex-start;
+}
+
+/* ---------------------------------------------------------------- rows */
+
+.ctl-row {
+  display: grid;
+  grid-template-columns: 17ch 1fr 6ch;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 22px;
+  padding: 0 12px;
+  text-align: left;
+}
+
+.ctl-page button.ctl-row {
+  padding: 0 12px;
+}
+
+.ctl-page .ctl-row:hover {
+  background: color-mix(in srgb, var(--ink) 12%, var(--sheet));
+}
+
+.ctl-nav .ctl-row {
+  padding: 0;
+}
+
+.ctl-key {
+  white-space: nowrap;
+}
+
+/* A bar of cells, filled up to the value. The browser's own slider lies over it, unseen. */
+.ctl .ctl-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 12px;
+  padding: 0;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 calc(var(--cell) - 1px), var(--sheet) 0 var(--cell)),
+    linear-gradient(90deg, var(--ink) var(--v), color-mix(in srgb, var(--ink) 24%, var(--sheet)) 0);
+  touch-action: pan-y;
+}
+
+.ctl-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 3px;
+  height: 16px;
+  background: var(--ink);
+}
+
+.ctl-range::-moz-range-thumb {
+  width: 3px;
+  height: 16px;
+  border: 0;
+  border-radius: 0;
+  background: var(--ink);
+}
+
+.ctl .ctl-num {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  text-align: right;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  cursor: text;
+}
+
+.ctl .ctl-num:focus,
+.ctl .ctl-dial:focus {
+  outline: 0;
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.ctl-switch .ctl-flag {
+  grid-column: 2 / -1;
+  justify-self: end;
+  display: flex;
+  border: 1px solid var(--line);
+}
+
+.ctl-flag i {
+  padding: 0 6px;
+  line-height: 14px;
+}
+
+.ctl-flag.is-on i:last-child,
+.ctl-flag:not(.is-on) i:first-child {
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.ctl .ctl-color {
+  width: 100%;
+  height: 14px;
+  padding: 0;
+  border: 1px solid var(--ink);
+}
+
+.ctl-color::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.ctl-color::-webkit-color-swatch,
+.ctl-color::-moz-color-swatch {
+  border: 0;
+  border-radius: 0;
+}
+
+.ctl-hex {
+  text-align: right;
+  letter-spacing: 0;
+}
+
+.ctl-preset {
+  grid-template-columns: 8ch 1fr;
+  padding-block: 8px;
+}
+
+.ctl-preset select {
+  width: 100%;
+  padding: 3px 5px;
+  border: 1px solid var(--ink);
+}
+
+.ctl-preset option {
+  color: var(--ink);
+  background: var(--sheet);
+}
+
+/* ------------------------------------------------- over the world itself */
+
+.ctl-tab {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 70;
+  border: 0;
+}
+
+.ctl.ctl-tab {
+  padding: 6px 12px;
+  background: var(--ink);
+  color: var(--sheet);
+  font: 700 11px/16px var(--mono);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.ctl-tab.is-away {
+  visibility: hidden;
+}
+
+.ctl-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.ctl-help,
+.ctl-marker {
+  background: var(--sheet);
+}
+
+.ctl-help {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  display: flex;
+  gap: 18px;
+  padding: 4px 12px;
+}
+
+.ctl-help b {
+  font-weight: 700;
+}
+
+.ctl-hud .ctl-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  gap: 7px;
+  padding: 2px 7px;
+  background: var(--sheet);
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.ctl-hud .ctl-marker[hidden] {
+  display: none;
+}
+
+.ctl-pad {
+  display: none;
+}
+
+/* A work is open: only the work. */
+html.gal-locked .ctl-panel,
+html.gal-locked .ctl-tab,
+html.gal-locked .ctl-hud {
+  opacity: 0;
+}
+
+.ctl-panel,
+.ctl-tab,
+.ctl-hud {
+  opacity: 1;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .ctl-help {
+    display: none;
+  }
+
+  .ctl-pad {
+    position: absolute;
+    left: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: repeat(3, 48px);
+    gap: 4px;
+    pointer-events: auto;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .ctl-pad .ctl-btn {
+    height: 48px;
+    background: var(--sheet);
+    border-color: var(--ink);
+    touch-action: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* Room for a finger. */
+  .ctl .ctl-btn,
+  .ctl-page .ctl-row {
+    min-height: 32px;
+  }
+
+  .ctl-pages button,
+  .ctl-pages button:hover {
+    padding-block: 6px 7px;
+    text-decoration: none;
+  }
+
+  .ctl .ctl-range {
+    height: 18px;
+  }
+
+  .ctl-range::-webkit-slider-thumb {
+    width: 9px;
+    height: 24px;
+  }
+
+  .ctl.ctl-tab,
+  .ctl-title {
+    padding-block: 11px;
+  }
+
+  /* Under 16px iOS zooms the page into a field that gets the focus. */
+  .ctl .ctl-num:focus,
+  .ctl .ctl-dial:focus,
+  .ctl-preset select {
+    font-size: 16px;
+  }
+}
+
+/* The panel covers the world: leave a strip of it to see what you are doing. */
+@media (max-width: 899px) {
+  .ctl-panel {
+    width: min(var(--panel-w), 86vw);
+  }
+}
+
+@media (max-width: 899px) and (max-height: 700px), (max-height: 560px) {
+  .ctl-panel {
+    overflow-y: auto;
+  }
+
+  .ctl-page {
+    flex: none;
+    overflow: visible;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ctl-panel {
+    transition: none;
+  }
+}

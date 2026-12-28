@@ -32,7 +32,6 @@ html.gal-floating body {
   --gal-ink: var(--ink);
   --gal-ink-soft: var(--ink-soft);
   --gal-sheet: var(--sheet);   /* read by the shop's Buy button */
-  --gal-menu-h: 5.4rem;
 
   /* No z-index here on purpose: it would make .gal a stacking context, and
      the pointer label's `difference` blend would then only see what is
@@ -62,7 +61,7 @@ html.gal-floating body {
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--gal-gap);
-  padding: calc(var(--gal-menu-h) + var(--gal-gap) * 0.5) var(--gal-pad) 20vh;
+  padding: calc(var(--gal-gap) * 0.75) var(--gal-pad) 20vh;
 }
 
 .gal-tile {
@@ -95,7 +94,7 @@ html.gal-floating body {
 }
 
 .gal.is-float .gal-grid-tail,
-.gal.is-sphere .gal-grid-tail {
+.gal.is-world .gal-grid-tail {
   display: none;
 }
 
@@ -108,7 +107,7 @@ html.gal-floating body {
  * been scattered, or they would all flash in a heap at the top left.
  */
 .gal.is-float .gal-stage,
-.gal.is-sphere .gal-stage {
+.gal.is-world .gal-stage {
   position: fixed;
   inset: 0;
   overflow: hidden;
@@ -119,12 +118,12 @@ html.gal-floating body {
 }
 
 .gal.is-float .gal-stage.is-panning,
-.gal.is-sphere .gal-stage.is-panning {
+.gal.is-world .gal-stage.is-panning {
   cursor: grabbing;
 }
 
 .gal.is-float .gal-field,
-.gal.is-sphere .gal-field {
+.gal.is-world .gal-field {
   position: absolute;
   top: 0;
   left: 0;
@@ -133,13 +132,13 @@ html.gal-floating body {
 }
 
 .gal.is-float .gal-field.is-ready,
-.gal.is-sphere .gal-field.is-ready {
+.gal.is-world .gal-field.is-ready {
   opacity: 1;
   transition: opacity 0.8s var(--gal-ease), filter 0.6s var(--gal-ease);
 }
 
 .gal.is-float .gal-tile,
-.gal.is-sphere .gal-tile {
+.gal.is-world .gal-tile {
   position: absolute;
   top: 0;
   left: 0;
@@ -153,8 +152,8 @@ html.gal-floating body {
 
 .gal.is-float .gal-tile img,
 .gal.is-float .gal-tile video,
-.gal.is-sphere .gal-tile img,
-.gal.is-sphere .gal-tile video {
+.gal.is-world .gal-tile img,
+.gal.is-world .gal-tile video {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -179,7 +178,7 @@ html.gal-floating body {
 
 /* Filtered out: sinks and fades where it floats, and takes no clicks. */
 .gal.is-float .gal-tile.is-out,
-.gal.is-sphere .gal-tile.is-out {
+.gal.is-world .gal-tile.is-out {
   opacity: 0;
   pointer-events: none;
   filter: blur(6px);
@@ -217,27 +216,26 @@ html.gal-floating body {
 .gal.is-grid .gal-tile:hover video,
 .gal.is-float .gal-stage:not(.is-dragging):not(.is-panning) .gal-tile:hover img,
 .gal.is-float .gal-stage:not(.is-dragging):not(.is-panning) .gal-tile:hover video,
-.gal.is-sphere .gal-stage:not(.is-panning) .gal-tile:hover img,
-.gal.is-sphere .gal-stage:not(.is-panning) .gal-tile:hover video {
+.gal.is-world .gal-stage:not(.is-panning) .gal-tile:hover img,
+.gal.is-world .gal-stage:not(.is-panning) .gal-tile:hover video {
   filter: blur(1.6px);
   opacity: 0.82;
 }
 
-/* ---------------------------------------------------------------- sphere */
+/* ----------------------------------------------------------------- world */
 
 /*
- * The stage and the tiles are the float's; sphere.ts writes each tile's
- * transform, depth and opacity every frame, so none of those may ease.
+ * The stage and the tiles are the float's.
  */
-.gal.is-sphere .gal-tile {
+.gal.is-world .gal-tile {
   transition: none;
 }
 
 /*
- * The globe is painted on a canvas (sphere-paint.ts); the tiles stay for the
+ * The world is painted on a canvas (world-paint.ts); the tiles stay for the
  * keyboard and screen readers, out of sight and out of the pointer's way.
  */
-.gal-sphere-canvas {
+.gal-world-canvas {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -256,188 +254,45 @@ html.gal-floating body {
 }
 
 /*
- * A work opens by flying from the globe to the plate, over the other works
- * opened out and dimmed: no veil and no blur, the depth does their job.
+ * A work opens by flying from the world to the plate while the world goes
+ * dark behind it: no veil and no blur, world.ts does their job.
  */
-.gal.is-sphere .gal-lightbox-veil {
+.gal.is-world .gal-lightbox-veil {
   background: none;
 }
 
-html.gal-locked .gal.is-sphere .gal-field {
+html.gal-locked .gal.is-world .gal-field {
   filter: none;
 }
 
-html.gal-locked .gal.is-sphere .gal-cursor,
-html.gal-locked .gal.is-sphere .gal-menu {
+html.gal-locked .gal.is-world .gal-cursor {
   opacity: 0;
   filter: none;
 }
 
-.gal.is-sphere .gal-menu {
-  transition: opacity 0.5s var(--gal-ease);
-}
-
 /* The words wait for the works to clear out of their way, and leave first. */
-.gal.is-sphere .gal-lightbox {
+.gal.is-world .gal-lightbox {
   transition: opacity 0.25s ease;
 }
 
-.gal.is-sphere .gal-lightbox.is-open {
+.gal.is-world .gal-lightbox.is-open {
   transition: opacity 0.6s ease 0.45s;
 }
 
-.gal.is-sphere .gal-lightbox-plate {
+.gal.is-world .gal-lightbox-plate {
   transition: opacity 0.28s ease;
 }
 
 /* While it flies the tile is the picture; the plate only marks its place. */
-.gal.is-sphere .gal-lightbox.is-flying .gal-lightbox-plate {
+.gal.is-world .gal-lightbox.is-flying .gal-lightbox-plate {
   opacity: 0;
   transition: opacity 0.12s ease;
 }
 
-/* ------------------------------------------------------------------ menu */
-
-/*
- * Fixed over everything, two lines of typewriter, with nothing behind them:
- * white drawn in `difference`, so the menu is the negative of whatever
- * passes under it — white on black, black on white, inverted over a work.
- * (Needs .gal not to be a stacking context, see above.)
- */
-.gal-menu {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 70;
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  padding: 1rem var(--gal-pad) 0.9rem;
-  color: #ffffff;
-  mix-blend-mode: difference;
-  font-size: 12px;
-  line-height: 1.4;
-  letter-spacing: 0.02em;
-  transition: filter 0.6s var(--gal-ease);
-  pointer-events: none;
-}
-
-/* The strip itself takes no clicks, so the works under it can still be grabbed; its controls do. */
-.gal-menu-row > * {
-  pointer-events: auto;
-}
-
-.gal-menu-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem 2rem;
-}
-
-.gal-menu-sig {
-  font-weight: 700;
-  font-size: 18px;
-  letter-spacing: -0.01em;
-  color: inherit;
-  text-decoration: none;
-}
-
-.gal-menu-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.2rem 0.9rem;
-}
-
-.gal-menu-key {
-  color: var(--gal-ink-soft);
-}
-
-.gal-menu-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  background: none;
-  border: 0;
-  padding: 0;
-  margin: 0;
-  font: inherit;
-  line-height: inherit;
-  letter-spacing: inherit;
-  color: inherit;
-  text-decoration: none;
-  cursor: pointer;
-  font-variant-numeric: tabular-nums;
-}
-
-/* The chosen one is underlined rather than greyed. */
-.gal-menu-btn:hover,
-.gal-menu-btn.is-active {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  text-decoration-thickness: 1px;
-}
-
-.gal-menu-end {
-  margin-left: auto;
-  display: flex;
-  gap: 1.4rem;
-  align-items: center;
-}
-
-.tshirt-icon {
-  flex-shrink: 0;
-  /* Sits on the text's line, the same height as the words beside it. */
-  width: 1.1em;
-  height: 1.1em;
-  margin-top: -0.1em;
-}
-
-.gal-menu-count {
-  margin-left: auto;
-  color: var(--gal-ink-soft);
-  font-variant-numeric: tabular-nums;
-}
-
-/* "Filter" is the phone's way to the second line; on a wide screen it is always there. */
-.gal-menu-filter {
-  display: none;
-}
-
-@media (max-width: 899px) {
-  .gal {
-    --gal-menu-h: 3.4rem;
-  }
-  /* Tight enough for the first line to stay one line with "Filter (12)" in it. */
-  .gal-menu-row {
-    gap: 0.4rem 0.7rem;
-  }
-  .gal-menu-filter {
-    display: inline-flex;
-  }
-  .gal-menu-filters {
-    display: none;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.7rem;
-    padding: 0.4rem 0 0.2rem;
-  }
-  .gal-menu.is-open .gal-menu-filters {
-    display: flex;
-  }
-  .gal-menu-row:first-child .gal-menu-key {
-    display: none;
-  }
-  .gal-menu-count {
-    margin-left: 0;
-  }
-  .gal-menu-end {
-    gap: 0.7rem;
-  }
-  /* On a phone the tshirt is just the tshirt. */
-  .tshirt-label {
-    display: none;
+/* The control panel is panel.css. Beside it, on the views that scroll or float: */
+@media (min-width: 900px) {
+  .gal.is-grid .gal-field {
+    padding-right: calc(320px + var(--gal-pad));
   }
 }
 
@@ -569,7 +424,7 @@ html.head-cursor .gal-cursor.is-low .gal-cursor-label {
   z-index: 1;
 }
 
-/* The menu sits under the veil while a work is open, so Close takes its corner. */
+/* The panel sits under the veil while a work is open, so Close takes its corner. */
 .gal-lightbox-close {
   position: fixed;
   top: 1.2rem;
@@ -737,8 +592,7 @@ html.gal-locked {
   overflow: hidden;
 }
 
-html.gal-locked .gal-field,
-html.gal-locked .gal-menu {
+html.gal-locked .gal-field {
   filter: blur(10px);
 }
 
@@ -828,18 +682,18 @@ html.gal-locked .gal-menu {
 }
 
 /*
- * From the sphere the plate's size has to be known before its file loads (the
+ * From the world the plate's size has to be known before its file loads (the
  * work is already flying to it), so it comes from the proportions alone.
  */
-.gal.is-sphere .gal-lightbox-plate img,
-.gal.is-sphere .gal-lightbox-plate video {
+.gal.is-world .gal-lightbox-plate img,
+.gal.is-world .gal-lightbox-plate video {
   width: min(100%, var(--w), 74vh * var(--a));
   aspect-ratio: var(--a);
 }
 
 @media (max-width: 899px) {
-  .gal.is-sphere .gal-lightbox-plate img,
-  .gal.is-sphere .gal-lightbox-plate video {
+  .gal.is-world .gal-lightbox-plate img,
+  .gal.is-world .gal-lightbox-plate video {
     width: min(100%, var(--w), 58vh * var(--a));
   }
 }
