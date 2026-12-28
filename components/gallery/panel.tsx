@@ -349,7 +349,12 @@ export default function Panel(p: Props) {
     setNote(text);
     window.setTimeout(() => setNote(""), 1800);
   }, []);
-  const copy = () => navigator.clipboard.writeText(JSON.stringify(settings, null, 2)).then(() => say("Copied"), () => say("Copy refused"));
+  /** The settings, and where you are standing: enough to come back to exactly this. */
+  const copy = () => {
+    const r = world?.read(), round = (v: number) => Number(v.toFixed(2));
+    const view = r && { x: round(r.x), y: round(r.y), z: round(r.z), heading: round(r.heading), pitch: round(r.pitch) };
+    return navigator.clipboard.writeText(JSON.stringify({ ...settings, view }, null, 2)).then(() => say("Copied"), () => say("Copy refused"));
+  };
   const savePng = () => world?.picture((png) => {
     if (!png) return;
     const a = document.createElement("a");

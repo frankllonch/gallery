@@ -13,6 +13,19 @@
 /* ------------------------------------------------------------- lattice */
 
 const presetLooks = {
+  // frank's own, from the panel (Dec 28): how the world opens. The others are the shader's.
+  "Yellow / green / black": {
+    colorHigh: "#fff700", colorMid: "#087a00", colorLow: "#000000", fogColor: "#000000",
+    midPos: 0.45, midWidth: 0.4, bands: 1, bandShift: 0,
+    amp: 1.1, ridge: 0, ridgeFreq: 0.4, ridgeAngle: 0, ridgeSpeed: 0.3,
+    crate: 1, crateFreq: 1.3, crateSpeed: 0.3,
+    noise: 0.25, noiseFreq: 0.05, noiseSpeed: 0.05,
+    warp: 0.6, warpFreq: 0.08, warpSpeed: 0.05,
+    flowX: 0, flowZ: 0.3, speed: 1,
+    segments: 200, size: 140, shade: 0.25, fog: 0, fogStart: 0,
+    grain: 0.05, grainSize: 1, grainSpeed: 1, grainColor: 0.2,
+    fov: 55,
+  },
   "Pink / olive / cyan": {
     colorHigh: "#ff1a8c", colorMid: "#8c8a1e", colorLow: "#10c8ff", fogColor: "#10c8ff",
     midPos: 0.5, midWidth: 0.26, bands: 1, bandShift: 0,
@@ -65,13 +78,13 @@ const presetLooks = {
 
 export type PresetName = keyof typeof presetLooks;
 export const PRESETS = Object.keys(presetLooks) as PresetName[];
-const FIRST: PresetName = "Pink / olive / cyan";
+const FIRST: PresetName = "Yellow / green / black";
 
 /** Outside the presets, so switching a look keeps them. */
 const pointer = {
   interact: true, hoverLift: 0.8, hoverRadius: 5, hoverSwirl: 0.01, hoverColor: 0.15, follow: 0.12,
   clickRipples: true, trail: 0.12, trailSpacing: 3,
-  rippleAmp: 0.71, rippleSpeed: 3.1, rippleWave: 4.4, rippleDecay: 2.53,
+  rippleAmp: 0.71, rippleSpeed: 3.1, rippleWave: 4.4, rippleDecay: 2.51,
 };
 
 /* --------------------------------------------------------------- world */
@@ -80,29 +93,29 @@ export type Formation = "globe" | "helix" | "wall" | "sea";
 
 const world = {
   /* the works */
-  formation: "globe" as Formation,
-  globeX: 0, globeY: 10, globeZ: 0,
+  formation: "wall" as Formation,
+  globeX: -1, globeY: 23.5, globeZ: -10,
   /** The globe's radius, in the lattice's units. */
-  radius: 6,
-  workSize: 1,
-  explode: 1,
+  radius: 9.3,
+  workSize: 1.31,
+  explode: 1.19,
   disorder: 0,
-  spin: 5,
-  tilt: 8,
+  spin: -32,
+  tilt: 29,
   /** How visible a work is from behind, seen from outside. */
-  backs: 0.35,
+  backs: 0.5,
 
   /* the traveller */
   walk: false,
   solid: true,
-  travel: 12,
-  gravity: 14,
+  travel: 17,
+  gravity: 16,
 
   /* reality */
-  time: 1,
-  well: 0,
+  time: 0.41,
+  well: -0.8,
   shadow: 0.3,
-  horizon: 240,
+  horizon: 130,
   hue: 0,
   negative: false,
   pixels: 1,
