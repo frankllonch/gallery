@@ -243,7 +243,7 @@ html.head-cursor .ctl * {
 .ctl-pages button {
   display: grid;
   justify-items: start;
-  padding: 3px 0 4px 7px;
+  padding: 3px 0 4px 5px;
   letter-spacing: 0;
 }
 
@@ -432,8 +432,15 @@ html.head-cursor .ctl * {
 }
 
 .ctl-preset {
-  grid-template-columns: 8ch 1fr;
+  grid-template-columns: 10.5ch 1fr;
   padding-block: 8px;
+}
+
+.ctl-body {
+  padding: 0 12px 6px;
+}
+.ctl-body + .ctl-body {
+  padding-bottom: 10px;
 }
 
 .ctl-preset select {
@@ -597,6 +604,20 @@ html.gal-locked .ctl-hud {
 @media (max-width: 899px) {
   .ctl-panel {
     width: min(var(--panel-w), 86vw);
+  }
+}
+
+/* The Body page on a phone: along the bottom, with the body over it. */
+@media (max-width: 599px) {
+  .ctl-panel.is-low {
+    top: 50%;
+    width: 100%;
+    border-left: 0;
+    border-top: 1px solid var(--ink);
+  }
+
+  .ctl-panel.is-low .ctl-nav {
+    display: none;
   }
 }
 

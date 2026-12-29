@@ -43,23 +43,12 @@ export const WORLD = {
   wheel: 3,
   /** Turning with the arrow keys, radians/s. */
   turn: 1.5,
-  /** Your eyes over the ground, and how fast you leave it when you jump. */
+  /** Your eyes over the ground. */
   eye: 1.7,
-  jump: 8,
-  /** On foot in the third person: running and sprinting (Shift), as shares of the travel speed. */
-  run: 0.42,
-  sprint: 0.8,
-  /** How quickly the figure picks up speed, and turns, per second. */
-  legs: 5,
-  pivot: 9,
-  /** How the camera swings round behind you, per second, and how long it waits after you have turned it, ms. */
-  follow: 1.1,
+  /** How long the camera waits after you have turned it before it swings round behind you, ms. */
   patience: 900,
-  /** The point it looks at, in statures over the feet: over the shoulder, so what is ahead stays in view. */
-  aim: 1.15,
-  /** Seconds sitting on the ground before lifting off, and how fast it lifts. */
+  /** Seconds sitting on the ground before lifting off. */
   settle: 0.6,
-  lift: 9,
   /** How close to the ground you can fly. */
   clearance: 0.6,
   /** Friction on a thrown globe, per second, and how soon it is upright again. */
@@ -128,6 +117,11 @@ interface Away { tile: Tile; rect: ScreenRect; alpha: number; t: number; t0: num
 
 interface Drawn { tile: Tile; at: Pose; alpha: number; near: number; live: boolean }
 
+/** From where to look at the figure: how far round it, the pitch, and the camera's distance. */
+const SIDES = {
+  back: [0, -0.06, 0], side: [-Math.PI / 2, -0.05, 3.8], front: [Math.PI, -0.05, 3.8], face: [Math.PI, -0.02, 1.1],
+} as const;
+export type Side = keyof typeof SIDES;
 export type Spot = "home" | "top" | "inside" | "below";
 /** What can be held down: along the world's axes, or as you are facing. */
 export type Push = "x-" | "x+" | "y-" | "y+" | "z-" | "z+" | "ahead" | "back" | "left" | "right" | "down" | "up" | "turnl" | "turnr";
@@ -213,7 +207,7 @@ export class World {
   /** The figure: its feet, which way it faces, and how it holds itself. `pos` stays the camera. */
   private me: Vec = [0, 0, 0];
   private facing = 0;
-  private body = new Body(!settings.walk);
+  private body = new Body(!settings.walk && settings.yogi);
   private figure: Figure | null = null;
   /** `me`, followed softly, and how far out of its head the camera is: 0 is looking through its eyes. */
   private anchor: Vec = [0, 0, 0];
@@ -222,6 +216,12 @@ export class World {
   private walking = settings.walk;
   /** Seconds left sitting before it lifts off. */
   private launch = 0;
+  /** Looking at the figure to change it: at its face or all of it, and the camera's distance before and during. */
+  private gaze: { face: boolean; was: number; near: number; aim: number } | null = null;
+  /** How much higher than usual the camera looks meanwhile, units. */
+  private raise = 0;
+  /** The camera on its way round you, to look at you from this side. */
+  private orbit: [number, number] | null = null;
   /** When you last turned the camera yourself. */
   private looked = 0;
   private held = new Map<string, Push>();
@@ -230,6 +230,9 @@ export class World {
   /** The part of the stage the panel covers, px, and how much of that is taken into account yet. */
   private inset = 0;
   private insetNow = 0;
+  /** The same from below: the Body page on a phone. */
+  private low = 0;
+  private lowNow = 0;
 
   /** The globe's own axes in the world, and its spin after a throw. */
   private axes: [Vec, Vec, Vec] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
@@ -606,7 +609,7 @@ export class World {
   }
 
   /** You take over: no more travelling. */
-  private stay() { this.trip = null; this.glide = null; }
+  private stay() { this.trip = null; this.glide = null; this.orbit = null; }
 
   /** The lightbox shows the work now: ours, underneath it, can go. */
   handOver() {
@@ -666,7 +669,7 @@ export class World {
       up: [-sy * sp, cp, cy * sp],
       ahead: [sy * cp, sp, -cy * cp],
       tan: Math.tan((settings.fov * Math.PI) / 360) * (1 + (this.trip?.rush ?? 0) * WORLD.rushWide),
-      w, h, cx: (w - this.insetNow) / 2, cy: h / 2,
+      w, h, cx: (w - this.insetNow) / 2, cy: (h - this.lowNow) / 2,
     };
   }
 
@@ -676,8 +679,9 @@ export class World {
     return unit(add(add(e.ahead, e.right, (x - e.cx) * k), e.up, (e.cy - y) * k));
   }
 
-  /** The panel covers this much of the right of the screen: look at the middle of the rest. */
-  setInset(px: number) {
+  /** The panel covers this much of the right of the screen, or of the bottom: look at the middle of the rest. */
+  setInset(px: number, low = 0) {
+    this.low = low;
     this.inset = px;
     if (!this.live || !this.revealed) this.insetNow = px;
     if (this.live && !this.arrived) { const [at, yaw, pitch] = this.spot("home"); this.pos = at; this.yaw = yaw; this.pitch = pitch; this.carry(); }
@@ -731,6 +735,25 @@ export class World {
     this.start();
   }
 
+  /** Look at the figure from a side, for changing it: the camera goes round and comes as near as it helps. */
+  regard(side: Side) {
+    if (this.out) return;
+    this.stay();
+    const [turn, pitch, camera] = SIDES[side];
+    this.orbit = [this.facing + turn, pitch];
+    const was = this.gaze && settings.camera === this.gaze.near ? this.gaze.was : settings.camera;
+    // As near as shows all of it, however tall or big-headed it has been made.
+    const tall = this.headHeight() / settings.stature;
+    const h = this.stage.clientHeight || 1, room = h / Math.max(h * 0.3, h - this.low);
+    const near = side === "back" ? was : camera * (side === "face" ? 1 : room) * (side === "face" ? Math.max(0.7, settings.head * settings.headLong) : Math.max(0.8, tall));
+    this.gaze = side === "back" ? null : { face: side === "face", was, near, aim: settings.aim };
+    change({ third: true, camera: near });
+    this.start();
+  }
+
+  /** The middle of its head over its feet, units. */
+  private headHeight() { return this.figure ? this.figure.head.at[1] - this.me[1] : settings.stature * 0.93; }
+
   /** Hold a direction down, or let it go: the panel's buttons and the phone's pad. */
   push(id: string, way: Push | null) {
     if (way) { this.held.set(id, way); this.stay(); } else this.held.delete(id);
@@ -740,7 +763,7 @@ export class World {
 
   jump() {
     if (!settings.walk) return;
-    if (this.grounded) { this.vel[1] = WORLD.jump * (settings.third ? Math.sqrt(settings.stature / 2.2) : 1); this.grounded = false; }
+    if (this.grounded) { this.vel[1] = settings.jump * (settings.third ? Math.sqrt(settings.stature / 2.2) : 1); this.grounded = false; }
     else if (settings.third) change({ walk: false });
   }
 
@@ -837,6 +860,7 @@ export class World {
     if (settings.formation !== this.formation) this.place(this.items);
     this.rescale();
     this.insetNow += (this.inset - this.insetNow) * (1 - Math.exp(-7 * dt));
+    this.lowNow += (this.low - this.lowNow) * (1 - Math.exp(-7 * dt));
 
     if (!settings.paused && !this.reduce) this.time += live * settings.speed;
     this.clock += live;
@@ -974,7 +998,7 @@ export class World {
   /** Where the camera is, looking this way at the figure standing here. */
   private behind(at: Vec, yaw: number, pitch: number, arm = this.arm): Vec {
     const cp = Math.cos(pitch);
-    return add([at[0], at[1] + WORLD.aim * settings.stature, at[2]], [Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp], -arm);
+    return add([at[0], at[1] + settings.aim * settings.stature + this.raise, at[2]], [Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp], -arm);
   }
 
   /** Put the figure where the camera is looking: the other way round from `roam`. */
@@ -994,7 +1018,7 @@ export class World {
     if (walk !== this.walking) {
       this.walking = walk;
       // From the ground it sits down first, and only then lifts off.
-      this.launch = !walk && this.grounded ? W.settle : 0;
+      this.launch = !walk && this.grounded ? (settings.yogi ? W.settle : 0.01) : 0;
       if (walk) this.grounded = false;
     }
     const was = this.me, turned0 = this.facing;
@@ -1004,22 +1028,22 @@ export class World {
       const off = pushing ? near(aim - this.facing) : 0;
       if (this.grounded) {
         // It goes where it faces: turning round takes a few steps, and speed.
-        this.facing += off * ease(W.pivot);
-        const pace = pushing ? settings.travel * (this.shift ? W.sprint : W.run) * Math.max(0.15, Math.cos(off)) : 0;
-        const now = Math.hypot(this.vel[0], this.vel[2]), v = now + (pace - now) * ease(pushing ? W.legs : W.legs * 1.8);
+        this.facing += off * ease(settings.pivot);
+        const pace = pushing ? settings.travel * (this.shift ? settings.sprint : settings.run) * Math.max(0.15, Math.cos(off)) : 0;
+        const now = Math.hypot(this.vel[0], this.vel[2]), v = now + (pace - now) * ease(pushing ? settings.legs : settings.legs * 1.8);
         this.vel = [Math.sin(this.facing) * v, this.vel[1], -Math.cos(this.facing) * v];
       } else if (pushing) {
         this.facing += off * ease(3);
-        const k = ease(1.2), pace = settings.travel * W.run;
+        const k = ease(settings.steer), pace = settings.travel * settings.run;
         this.vel = [mix(this.vel[0], way[0] * pace, k), this.vel[1], mix(this.vel[2], way[2] * pace, k)];
       }
       this.vel[1] -= settings.gravity * dt;
     } else if (this.launch > 0) {
       this.launch -= dt;
-      this.vel = [0, this.launch > 0 ? 0 : W.lift * tall, 0];
+      this.vel = [0, this.launch > 0 ? 0 : settings.lift * tall, 0];
     } else {
       const pace = settings.travel * (this.shift ? W.fast : 1);
-      this.vel = mixVec(this.vel, times(size(way) > 1 ? unit(way) : way, pace), ease(2.6));
+      this.vel = mixVec(this.vel, times(size(way) > 1 ? unit(way) : way, pace), ease(settings.drift));
       if (pushing) this.facing += near(aim - this.facing) * ease(4);
     }
     this.me = add(this.me, this.vel, dt);
@@ -1048,15 +1072,30 @@ export class World {
     }
 
     this.lookRound(dt, turn, ease(W.grip));
+    if (this.orbit) {
+      const [yaw, pitch] = this.orbit, k = this.reduce ? 1 : ease(4.5), off = near(yaw - this.yaw);
+      this.yaw += off * k;
+      this.pitch += (pitch - this.pitch) * k;
+      if (Math.abs(off) + Math.abs(pitch - this.pitch) < 0.004) this.orbit = null;
+    }
     if (this.press || turn) this.looked = this.last;
     const gone = Math.hypot(this.vel[0], this.vel[2]);
     if (gone > 1 && this.last - this.looked > W.patience) {
-      this.yaw += Math.sin(near(this.facing - this.yaw)) * W.follow * Math.min(1, gone / 6) * dt;
+      this.yaw += Math.sin(near(this.facing - this.yaw)) * settings.chase * Math.min(1, gone / 6) * dt;
     }
 
     // Close on its heels over the ground, slower up and down: running over waves would shake the picture.
-    const a = this.anchor, side = ease(16), rise = ease(walk && this.grounded ? 5 : 12);
+    const a = this.anchor, side = ease(16 * settings.steady), rise = ease((walk && this.grounded ? 5 : 12) * settings.steady);
     this.anchor = [mix(a[0], this.me[0], side), mix(a[1], this.me[1], rise), mix(a[2], this.me[2], side)];
+    // Moving off, the camera goes back to following, from as far as before.
+    if (this.gaze && (pushing || settings.aim !== this.gaze.aim)) {
+      const { was, near } = this.gaze;
+      this.gaze = null;
+      this.orbit = null;
+      if (settings.camera === near) change({ camera: was });
+    }
+    const raise = this.gaze ? this.headHeight() * (this.gaze.face ? 1 : 0.5) - settings.aim * settings.stature : 0;
+    this.raise += (raise - this.raise) * ease(5);
     this.reach += (this.arm - this.reach) * ease(8);
     const out = this.behind(this.anchor, this.yaw, this.pitch, this.reach);
     this.pos = mixVec(add(this.me, UP, W.eye), out, easeInOut(this.back));
@@ -1072,7 +1111,7 @@ export class World {
     const moment = this.moment();
     this.figure = this.body.move(dt, {
       at: this.me, heading: this.facing, speed: Math.hypot(v[0], v[2]), rise: v[1], turning,
-      grounded: this.grounded, sitting: !settings.walk, stature: settings.stature, calm: this.reduce,
+      grounded: this.grounded, sitting: !settings.walk && settings.yogi, flying: !settings.walk, stature: settings.stature, form: settings, calm: this.reduce,
       ground: (x, z) => meshAt(x, z, settings, moment),
     });
   }

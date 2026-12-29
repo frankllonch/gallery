@@ -99,6 +99,52 @@ const pointer = {
   rippleAmp: 0.71, rippleSpeed: 3.1, rippleWave: 4.4, rippleDecay: 2.51,
 };
 
+/* ----------------------------------------------------------- character */
+
+/** You in the third person: 1 is as designed, for whatever has no unit. Read by body.ts, world-paint.ts and world.ts. */
+const character = {
+  /* build */
+  build: 1, muscle: 1, melt: 1, shoulders: 1, chest: 1, belly: 0, waist: 1, hips: 1, torso: 1, neck: 1,
+  armLength: 1, armThick: 1, hand: 1, legLength: 1, legThick: 1, foot: 1,
+  /* head and face */
+  head: 1, headLong: 1, brow: 1, eyes: 1, nose: 1, ears: 1, lips: 1, chin: 1,
+  /* metal */
+  skin: "#f3f9ff",
+  /** Mirror (1) or matt (0); how hard its darks and lights are; the lamps; how much of the lattice's colour it takes on. */
+  shine: 1, contrast: 1, lamps: 1, tinge: 0.16, outline: 1, rainbow: 0, glow: 0,
+  liquid: 0, liquidSize: 1, liquidSpeed: 1,
+  /* how it runs: shares of the travel speed, then how quickly it picks it up and turns, per second */
+  run: 0.42, sprint: 0.8, legs: 5, pivot: 9,
+  stride: 1, knees: 1, arms: 1, elbows: 1, lean: 1, twist: 1, bounce: 1,
+  /* how it jumps and flies */
+  jump: 8, steer: 1.2, landing: 1, breath: 1,
+  /** Sits down cross-legged to fly; otherwise it flies stretched out. */
+  yogi: true,
+  lift: 9, drift: 2.6,
+  /* the camera: the point it looks at, in statures over the feet; how it swings round behind you; how closely it keeps up */
+  aim: 1.15, chase: 1.1, steady: 1,
+};
+export type Character = typeof character;
+
+/** Whole characters, each what it changes from the first. */
+const bodies = {
+  Silver: {},
+  Gold: { skin: "#ffc637", tinge: 0.06, contrast: 1.15 },
+  "Black oil": { skin: "#3a3a48", liquid: 0.6, liquidSize: 1.4, rainbow: 0.3, melt: 1.4, lamps: 1.8, contrast: 1.2, tinge: 0.05 },
+  Giant: {
+    build: 1.1, muscle: 2.1, shoulders: 1.3, chest: 1.28, armThick: 1.3, hand: 1.35, legThick: 1.1, head: 0.85, neck: 0.7, chin: 1.5, brow: 1.5,
+    legs: 3, pivot: 5, bounce: 1.5, landing: 1.8, arms: 1.2,
+  },
+  Toy: {
+    head: 2.1, eyes: 1.6, nose: 0.6, legLength: 0.6, armLength: 0.75, hand: 1.5, foot: 1.5, belly: 0.5, muscle: 0.3, build: 1.05, skin: "#ff8fd0", shine: 0.6,
+    bounce: 2.4, knees: 1.5, arms: 1.5, legs: 8, pivot: 14, jump: 11,
+  },
+  Stick: { build: 0.5, muscle: 0.4, armLength: 1.35, legLength: 1.35, neck: 1.8, head: 0.95, hand: 1.6, foot: 1.5, twist: 1.6, stride: 1.15 },
+  Melting: { melt: 2.2, liquid: 1.1, liquidSize: 1.7, liquidSpeed: 0.8, tinge: 0.25, brow: 0.4, lean: 0.5, elbows: 0.4, knees: 0.6 },
+} satisfies Record<string, Partial<Character>>;
+export type BodyName = keyof typeof bodies;
+export const BODIES = Object.keys(bodies) as BodyName[];
+
 /* --------------------------------------------------------------- world */
 
 export type Formation = "globe" | "helix" | "wall" | "sea";
@@ -139,7 +185,7 @@ const world = {
   levels: 32,
 };
 
-export type Settings = typeof presetLooks[PresetName] & typeof pointer & typeof world & { preset: PresetName; paused: boolean };
+export type Settings = typeof presetLooks[PresetName] & typeof pointer & typeof world & Character & { preset: PresetName; body: BodyName; paused: boolean };
 
 /**
  * Where the world opens: the camera, degrees, as the `view` of Copy settings
@@ -150,11 +196,11 @@ export const START = { x: 9.6, y: 16.57, z: 100, heading: 354.37, pitch: -2.75 }
 export const isAsStarted = () =>
   (["formation", "globeX", "globeY", "globeZ", "radius", "workSize", "explode"] as const).every((k) => settings[k] === start[k]);
 
-const defaults = (): Settings => ({ preset: FIRST, paused: false, ...presetLooks[FIRST], ...pointer, ...world });
+const defaults = (): Settings => ({ preset: FIRST, body: "Silver", paused: false, ...character, ...presetLooks[FIRST], ...pointer, ...world });
 
 export type NumberKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
 export type SwitchKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
-export type ColorKey = "colorHigh" | "colorMid" | "colorLow" | "fogColor";
+export type ColorKey = "colorHigh" | "colorMid" | "colorLow" | "fogColor" | "skin";
 
 /* ------------------------------------------------------- the panel's rows */
 
@@ -223,10 +269,41 @@ export const GLOBE: Group[] = [
   ] },
 ];
 
-export const REALITY: Group[] = [
-  { title: "Body", rows: [
-    sw("third", "Third person"), n("camera", 2.5, 40, 0.1, "Camera distance"), n("stature", 0.4, 30, 0.1, "Body size"),
+/** The Body page. The first three groups are what Random plays with. */
+export const CHARACTER: Group[] = [
+  { title: "Build", rows: [
+    n("stature", 0.4, 30, 0.1, "Size"), n("build", 0.3, 2.2, 0.01, "Weight"), n("muscle", 0, 3, 0.01, "Muscle"), n("melt", 0.1, 4, 0.01, "Melt together"),
+    n("shoulders", 0.5, 2, 0.01, "Shoulders"), n("chest", 0.5, 2, 0.01, "Chest"), n("belly", 0, 2, 0.01, "Belly"), n("waist", 0.4, 2, 0.01, "Waist"),
+    n("hips", 0.5, 2.2, 0.01, "Hips"), n("torso", 0.6, 2, 0.01, "Torso length"), n("neck", 0.2, 4, 0.01, "Neck length"),
+    n("armLength", 0.4, 2.2, 0.01, "Arm length"), n("armThick", 0.4, 2.5, 0.01, "Arm thickness"), n("hand", 0.4, 3.5, 0.01, "Hands"),
+    n("legLength", 0.4, 2.2, 0.01, "Leg length"), n("legThick", 0.4, 2.2, 0.01, "Leg thickness"), n("foot", 0.4, 3.5, 0.01, "Feet"),
   ] },
+  { title: "Head and face", rows: [
+    n("head", 0.4, 4, 0.01, "Head size"), n("headLong", 0.6, 2, 0.01, "Head height"),
+    n("brow", 0, 3, 0.01, "Brow"), n("eyes", 0, 2.2, 0.01, "Eyes"), n("nose", 0, 5, 0.01, "Nose"),
+    n("ears", 0, 5, 0.01, "Ears"), n("lips", 0, 3, 0.01, "Lips"), n("chin", 0, 3, 0.01, "Chin"),
+  ] },
+  { title: "Metal", rows: [
+    col("skin", "Colour"), n("shine", 0, 1, 0.01, "Mirror"), n("contrast", 0, 2, 0.01, "Contrast"), n("lamps", 0, 3, 0.01, "Highlights"),
+    n("tinge", 0, 1, 0.01, "Lattice colour"), n("outline", 0, 1, 0.01, "Dark outline"), n("rainbow", 0, 1, 0.01, "Rainbow"), n("glow", 0, 1.5, 0.01, "Glow"),
+    n("liquid", 0, 3, 0.01, "Liquid waves"), n("liquidSize", 0.4, 4, 0.01, "Wave size"), n("liquidSpeed", 0, 5, 0.01, "Wave speed"),
+  ] },
+  { title: "Running", rows: [
+    n("run", 0.05, 2, 0.01, "Run speed"), n("sprint", 0.1, 4, 0.01, "Sprint speed"), n("legs", 0.5, 15, 0.1, "Acceleration"), n("pivot", 1, 25, 0.1, "Turning"),
+    n("stride", 0.4, 2, 0.01, "Stride length"), n("knees", 0, 2.5, 0.01, "Knee lift"), n("arms", 0, 2.5, 0.01, "Arm swing"), n("elbows", 0, 1.8, 0.01, "Elbow bend"),
+    n("lean", -2, 4, 0.01, "Lean"), n("twist", 0, 4, 0.01, "Body twist"), n("bounce", 0, 5, 0.01, "Bounce"),
+  ] },
+  { title: "Jumping and flying", rows: [
+    n("jump", 1, 40, 0.1, "Jump power"), n("steer", 0, 8, 0.1, "Steering in the air"), n("landing", 0, 2.5, 0.01, "Landing crouch"),
+    sw("yogi", "Fly sitting down"), n("lift", 0, 40, 0.5, "Lift off"), n("drift", 0.3, 12, 0.1, "Flight grip"), n("breath", 0, 6, 0.01, "Breathing and hover"),
+  ] },
+  { title: "Camera", rows: [
+    sw("third", "Third person"), n("camera", 1, 40, 0.1, "Distance"), n("aim", 0, 2.5, 0.01, "Height"),
+    n("chase", 0, 6, 0.05, "Turns behind him"), n("steady", 0.1, 3, 0.01, "Keeps up"),
+  ] },
+];
+
+export const REALITY: Group[] = [
   { title: "Physics", rows: [
     n("time", 0, 5, 0.01, "Time"), n("gravity", -4, 40, 0.5, "Gravity"),
     n("well", -12, 12, 0.1, "Globe pull"), sw("solid", "Solid ground"),
@@ -270,6 +347,7 @@ export function restore() {
     const now = settings as unknown as Record<string, unknown>;
     for (const [k, v] of Object.entries(saved)) if (k in now && !PASSING.has(k) && typeof now[k] === typeof v) now[k] = v;
     if (!(settings.preset in presetLooks)) settings.preset = FIRST;
+    if (!(settings.body in bodies)) settings.body = "Silver";
     if (!FORMATIONS.some((f) => f.key === settings.formation)) settings.formation = "globe";
     tell();
   } catch { /* nothing usable */ }
@@ -283,6 +361,20 @@ export function change(patch: Partial<Settings>) {
   tell();
 }
 export const applyPreset = (preset: PresetName) => change({ preset, ...presetLooks[preset] });
+export const applyBody = (body: BodyName) => change({ body, ...character, ...bodies[body] });
+/** Somebody nobody has seen: build, face and metal part of the way from as designed to anything at all. */
+export function randomBody() {
+  const patch: Record<string, unknown> = {};
+  for (const r of CHARACTER.slice(0, 3).flatMap((g) => g.rows)) {
+    if (r.key === "stature") continue;
+    if (r.kind === "slider") {
+      const from = character[r.key as keyof Character] as number, to = r.min + Math.random() * (r.max - r.min);
+      const v = from + (to - from) * Math.random() * 0.75;
+      patch[r.key] = Number((Math.round(v / r.step) * r.step).toFixed(4));
+    } else if (r.kind === "color") patch[r.key] = `#${[0, 0, 0].map(() => Math.round(70 + Math.random() * 185).toString(16)).join("")}`;
+  }
+  change(patch as Partial<Settings>);
+}
 export const reset = () => change(defaults());
 
 /** For useSyncExternalStore. */

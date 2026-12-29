@@ -337,7 +337,7 @@ void main() {
   color = vec4(mix(seen, c.rgb, uPlain), c.a) * alpha;
 }`;
 
-/** As many limbs as the figure may have (it has 43); a phone need not have room for many more uniforms. */
+/** As many limbs as the figure may have (it has 43, and a belly); a phone need not have room for many more uniforms. */
 const LIMBS = 44;
 /**
  * The figure has no corners at all: every pixel of a box round it walks along
@@ -370,6 +370,11 @@ uniform vec3 uColorHigh, uColorMid, uColorLow, uFogColor;
 uniform vec4 uWaves; // frequency, speed, warp, time
 uniform vec3 uBand; // the middle colour: where, how wide; and how far one sees
 uniform float uFog, uFogStart;
+// The panel's Body page. Head: size, height, nose, ears; brow, eyes, lips, chin.
+uniform vec4 uHeadForm, uFace;
+uniform vec4 uMetal; // mirror, contrast, lamps, the ground's colour in it
+uniform vec4 uExtra; // outline, rainbow, glow, room round the head
+uniform vec3 uLiquid, uSkin; // waves on the skin: how high, how tight, when
 in vec3 vRay;
 out vec4 color;
 int near[${LIMBS}];
@@ -383,22 +388,23 @@ float rod(vec3 p, vec3 a, vec3 b, float ra, float rb) { vec3 d = b - a; float h 
 
 /** Head and face, looking along z. Both halves are the same. */
 float head(vec3 p) {
-  p -= uHead;
-  p = vec3(abs(dot(p, uR)), dot(p, uU), dot(p, uF));
+  p = (p - uHead) / uHeadForm.x;
+  p = vec3(abs(dot(p, uR)), dot(p, uU) / uHeadForm.y, dot(p, uF));
+  float nose = uHeadForm.z, ear = max(uHeadForm.w, 0.05), brow = uFace.x, eye = max(uFace.y, 0.05), lip = uFace.z, chin = uFace.w;
   float d = egg(p - vec3(0.0, 0.034, -0.014), vec3(0.073, 0.083, 0.092));
   d = join(d, egg(p - vec3(0.0, -0.036, 0.024), vec3(0.055, 0.074, 0.06)), 0.04);
-  d = join(d, length(p - vec3(0.0, -0.098, 0.058)) - 0.017, 0.035); // chin
+  d = join(d, length(p - vec3(0.0, -0.088 - 0.01 * chin, 0.044 + 0.014 * chin)) - 0.017 * chin, 0.035); // chin
   d = join(d, rod(p, vec3(0.05, -0.066, -0.004), vec3(0.018, -0.1, 0.048), 0.014, 0.014), 0.03); // jaw
   d = join(d, length(p - vec3(0.043, -0.02, 0.056)) - 0.016, 0.03); // cheekbone
-  d = join(d, rod(p, vec3(0.008, 0.02, 0.079), vec3(0.046, 0.022, 0.058), 0.01, 0.008), 0.02); // brow
-  d = carve(d, length(p - vec3(0.028, 0.001, 0.092)) - 0.015, 0.016); // socket
-  d = join(d, egg(p - vec3(0.028, 0.0, 0.068), vec3(0.0155, 0.0095, 0.0115)), 0.004); // eye
-  d = join(d, rod(p, vec3(0.0, 0.012, 0.081), vec3(0.0, -0.03, 0.1), 0.007, 0.0095), 0.013); // nose
-  d = join(d, length(p - vec3(0.011, -0.033, 0.088)) - 0.0065, 0.01);
-  d = join(d, rod(p, vec3(0.0, -0.057, 0.083), vec3(0.02, -0.06, 0.071), 0.0065, 0.003), 0.009); // lips
-  d = join(d, rod(p, vec3(0.0, -0.069, 0.081), vec3(0.016, -0.066, 0.072), 0.007, 0.003), 0.007);
-  d = join(d, egg(p - vec3(0.073, -0.004, -0.008), vec3(0.008, 0.028, 0.017)), 0.01); // ear
-  return d;
+  d = join(d, rod(p, vec3(0.008, 0.02, 0.079), vec3(0.046, 0.022, 0.058), 0.01 * brow, 0.008 * brow), 0.02); // brow
+  d = carve(d, length(p - vec3(0.028, 0.001, 0.092)) - 0.015 * eye, 0.016); // socket
+  d = join(d, egg(p - vec3(0.028, 0.0, 0.068), vec3(0.0155, 0.0095, 0.0115) * eye), 0.004); // eye
+  d = join(d, rod(p, vec3(0.0, 0.012, 0.081), vec3(0.0, -0.03, 0.081 + 0.019 * nose), 0.007 * min(nose, 1.6), 0.0095 * mix(nose, 1.0, 0.3 * step(1.0, nose))), 0.013); // nose
+  d = join(d, length(p - vec3(0.011 * nose, -0.033, 0.075 + 0.013 * nose)) - 0.0065 * nose, 0.01);
+  d = join(d, rod(p, vec3(0.0, -0.057, 0.083), vec3(0.02, -0.06, 0.071), 0.0065 * lip, 0.003 * lip), 0.009); // lips
+  d = join(d, rod(p, vec3(0.0, -0.063 - 0.006 * lip, 0.081), vec3(0.016, -0.066, 0.072), 0.007 * lip, 0.003 * lip), 0.007);
+  d = join(d, egg(p - vec3(0.069 + 0.004 * ear, -0.004, -0.008), vec3(0.003 + 0.005 * ear, 0.028 * ear, 0.017 * ear)), 0.01); // ear
+  return d * uHeadForm.x * min(1.0, uHeadForm.y);
 }
 
 float limb(int i, vec3 p) {
@@ -407,7 +413,7 @@ float limb(int i, vec3 p) {
   p -= a;
   p += s * dot(p, s) * (1.0 / flat_ - 1.0);
   float h = clamp(dot(p, ab) / dot(ab, ab), 0.0, 1.0);
-  return (length(p - ab * h) - mix(uA[i].w, uB[i].w, h) - uFlesh[i].x * 4.0 * h * (1.0 - h)) * flat_;
+  return (length(p - ab * h) - mix(uA[i].w, uB[i].w, h) - flesh(i).x * 4.0 * h * (1.0 - h)) * flat_;
 }
 float body(vec3 p) {
   float d = 1e3;
@@ -415,7 +421,12 @@ float body(vec3 p) {
     int i = near[j];
     d = join(d, limb(i, p), flesh(i).y);
   }
-  return face ? join(d, head(p), 0.03) : d;
+  if (face) d = join(d, head(p), 0.03);
+  if (uLiquid.x > 0.0) {
+    vec3 q = (p - uHead) * uLiquid.y;
+    d += uLiquid.x * sin(q.x + uLiquid.z) * sin(q.y * 1.1 - uLiquid.z * 1.2) * sin(q.z + uLiquid.z * 0.7);
+  }
+  return d;
 }
 
 vec3 ramp(float t) {
@@ -436,7 +447,7 @@ vec3 around(vec3 at, vec3 way) {
     bump *= 1.0 - smoothstep(2.0, 14.0, far * uWaves.x);
     // Silver first: the ground gives it its waves and a breath of its colour, no more.
     c = mix(vec3(0.05, 0.1, 0.2), vec3(0.5, 0.66, 0.84), smoothstep(0.1, 0.95, -up)) * (1.0 + 0.55 * bump);
-    c = mix(c, ramp(0.55 + 0.35 * bump), 0.16);
+    c = mix(c, ramp(0.55 + 0.35 * bump), uMetal.w);
     c = mix(c, sky, smoothstep(0.4, 1.0, far / uBand.z));
   }
   // The dark line of the horizon, which is what makes metal look like metal.
@@ -446,7 +457,8 @@ vec3 around(vec3 at, vec3 way) {
   c = mix(c, vec3(0.86, 0.94, 1.0), panel * 0.85);
   // Two long lamps, high on either side.
   float a = dot(way, normalize(vec3(0.62, 0.55, 0.56))), b = dot(way, normalize(vec3(-0.78, 0.3, 0.55)));
-  return c + vec3(1.0, 0.98, 0.95) * 2.2 * smoothstep(0.93, 0.975, a) + vec3(0.55, 0.75, 1.0) * 1.1 * smoothstep(0.95, 0.985, b);
+  c = max(vec3(0.0), 0.42 + (c - 0.42) * uMetal.y);
+  return c + uMetal.z * (vec3(1.0, 0.98, 0.95) * 2.2 * smoothstep(0.93, 0.975, a) + vec3(0.55, 0.75, 1.0) * 1.1 * smoothstep(0.95, 0.985, b));
 }
 void main() {
   vec3 ray = normalize(vRay);
@@ -454,7 +466,7 @@ void main() {
   float t = 1e3, end = 0.0;
   for (int i = 0; i < uCount; i++) {
     vec3 c = (uA[i].xyz + uB[i].xyz) * 0.5;
-    float r = distance(uA[i].xyz, uB[i].xyz) * 0.5 + max(uA[i].w, uB[i].w) + flesh(i).x + flesh(i).y;
+    float r = distance(uA[i].xyz, uB[i].xyz) * 0.5 + max(uA[i].w, uB[i].w) + flesh(i).x + flesh(i).y + uLiquid.x;
     float along = dot(c, ray), in_ = r * r - dot(c, c) + along * along;
     if (in_ <= 0.0) continue;
     in_ = sqrt(in_);
@@ -462,17 +474,17 @@ void main() {
     t = min(t, along - in_);
     end = max(end, along + in_);
   }
-  float by = dot(uHead, ray), room = 0.15 * 0.15 - dot(uHead, uHead) + by * by;
+  float by = dot(uHead, ray), room = uExtra.w * uExtra.w - dot(uHead, uHead) + by * by;
   if (room > 0.0) { face = true; t = min(t, by - sqrt(room)); end = max(end, by + sqrt(room)); }
   if (end <= 0.05) discard;
   t = max(t, 0.05);
   // The closest it gets, in pixels: a ray that just misses still colours its pixel a little.
-  float miss = 1e3, at = t;
+  float miss = 1e3, at = t, easy = 0.92 / (1.0 + 1.4 * uLiquid.x * uLiquid.y);
   for (int i = 0; i < 72 && t < end; i++) {
     float d = body(ray * t), px = d / (uPixel * t);
     if (px < miss) { miss = px; at = t; }
     if (px < 0.15) break;
-    t += d * 0.92;
+    t += d * easy;
   }
   float cover = 1.0 - smoothstep(0.15, 1.1, miss);
   if (cover < 0.02) discard;
@@ -486,10 +498,16 @@ void main() {
   // Its own body in the way: in the creases, and where the shine would come from.
   float open_ = clamp(body(p + n * 0.05) / 0.05, 0.0, 1.0) * 0.5 + 0.5 * clamp(body(p + n * 0.016) / 0.016, 0.0, 1.0);
   float clear_ = smoothstep(-0.02, 0.06, min(body(p + way * 0.09), body(p + way * 0.2)));
-  vec3 c = around(p * uScale + uCam, way) * vec3(0.9, 0.95, 1.0);
+  vec3 dull = uSkin * (0.16 + 0.7 * pow(0.5 + 0.5 * dot(n, normalize(vec3(0.35, 0.85, 0.4))), 1.5));
+  vec3 seen = around(p * uScale + uCam, way);
+  // The lamps stay white on any colour.
+  vec3 c = mix(dull, seen * mix(uSkin, vec3(1.0), 0.6 * smoothstep(1.2, 2.4, seen.g)), uMetal.x);
+  vec3 oil = 0.5 + 0.5 * cos(6.2832 * (look * 1.4 + (p.y - uHead.y) * 1.1 + vec3(0.0, 0.33, 0.67)));
+  c = mix(c, c * oil * 1.5 + oil * 0.12, uExtra.y);
   c = mix(vec3(0.012, 0.018, 0.03), c, mix(0.25, 1.0, clear_)) * mix(0.12, 1.0, open_ * open_);
   // A dark outline, as if drawn: it would melt into a pale sky.
-  c *= mix(0.06, 1.0, smoothstep(0.06, 0.4, look));
+  c *= mix(1.0, mix(0.06, 1.0, smoothstep(0.06, 0.4, look)), uExtra.x);
+  c += uSkin * uExtra.z;
   c = mix(c, uFogColor, 1.0 - exp(-max(at * uScale - uFogStart, 0.0) * uFog));
   color = vec4(finish(toScreen(c)) * cover, cover);
 }`;
@@ -905,21 +923,24 @@ export class WorldPainter {
       return side(chest) * side(eye.at) < 0;
     };
     const behind = you ? this.works(list.filter((p) => !before(p)), ready, scene, now) : false;
-    if (you) this.you(you, eye, ready, set, scene.time);
+    if (you) this.you(you, eye, ready, set, scene);
     return this.works(you ? list.filter(before) : list, ready, scene, now) || behind;
   }
 
   /** The figure. */
-  private you({ bones, head, scale }: Figure, eye: Eye, ready: Ready, set: Settings, time: number) {
+  private you({ bones, head, scale }: Figure, eye: Eye, ready: Ready, set: Settings, { time, clock }: Scene) {
     const gl = this.gl!;
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     const b = ready(this.figure!), some = bones.slice(0, LIMBS);
     const A = new Float32Array(LIMBS * 4), B = new Float32Array(LIMBS * 4), side = new Float32Array(LIMBS * 4), flesh = new Float32Array(LIMBS * 2);
+    // How far the waves on the skin, and whatever sticks out of the head, reach past the rest.
+    const wave = 0.016 * set.liquidSize * set.liquid;
+    const room = wave + 0.02 + set.head * Math.max(1, set.headLong) * (0.13 + 0.035 * Math.max(0, Math.max(set.nose, set.ears, set.chin, set.eyes) - 1));
     const seen = (v: Vec): Vec => [(v[0] - eye.at[0]) / scale, (v[1] - eye.at[1]) / scale, (v[2] - eye.at[2]) / scale];
     const low: Vec = [Infinity, Infinity, Infinity], top: Vec = [-Infinity, -Infinity, -Infinity];
     some.forEach((o, i) => {
-      const fat = (Math.max(o.ra, o.rb) + o.belly + o.melt * 0.5) / scale;
+      const fat = (Math.max(o.ra, o.rb) + o.belly + o.melt * 0.5) / scale + wave;
       for (const [to, end, r] of [[A, o.a, o.ra], [B, o.b, o.rb]] as const) {
         for (const x of [0, 1, 2] as const) {
           const v = (end[x] - eye.at[x]) / scale;
@@ -937,7 +958,7 @@ export class WorldPainter {
       flesh.set([o.belly / scale, o.melt / scale], i * 2);
     });
     const skull = seen(head.at);
-    for (const x of [0, 1, 2] as const) { low[x] = Math.min(low[x], skull[x] - 0.15); top[x] = Math.max(top[x], skull[x] + 0.15); }
+    for (const x of [0, 1, 2] as const) { low[x] = Math.min(low[x], skull[x] - room); top[x] = Math.max(top[x], skull[x] + room); }
     gl.uniform4fv(b.at.uA!, A);
     gl.uniform4fv(b.at.uB!, B);
     gl.uniform4fv(b.at.uSide!, side);
@@ -947,6 +968,12 @@ export class WorldPainter {
     b.three("uColorHigh", linear(set.colorHigh)); b.three("uColorMid", linear(set.colorMid)); b.three("uColorLow", linear(set.colorLow));
     gl.uniform4f(b.at.uWaves!, set.crateFreq, set.crateSpeed, set.warp, time);
     b.three("uBand", [set.midPos, Math.max(set.midWidth, 0.001), set.horizon]);
+    gl.uniform4f(b.at.uHeadForm!, set.head, set.headLong, set.nose, set.ears);
+    gl.uniform4f(b.at.uFace!, set.brow, set.eyes, set.lips, set.chin);
+    gl.uniform4f(b.at.uMetal!, set.shine, set.contrast, set.lamps, set.tinge);
+    gl.uniform4f(b.at.uExtra!, set.outline, set.rainbow, set.glow, room);
+    b.three("uLiquid", [wave, 18 / set.liquidSize, clock * 1.6 * set.liquidSpeed]);
+    b.three("uSkin", linear(set.skin));
     b.three("uLow", low); b.three("uHigh", top);
     b.one("uScale", scale);
     b.one("uPixel", (2 * eye.tan) / this.canvas.height);

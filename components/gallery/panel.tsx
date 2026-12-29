@@ -4,19 +4,19 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import Link from "next/link";
 import Scramble from "@/components/scramble";
 import ThemeToggle from "@/components/theme-toggle";
-import type { Push, Reading, Spot, World } from "./world";
+import type { Push, Reading, Side, Spot, World } from "./world";
 import {
-  FORMATIONS, GLOBE, LATTICE, PRESETS, REALITY,
-  applyPreset, change, getVersion, reset, restore, settings, subscribe,
-  type Group, type NumberKey, type PresetName, type Row,
+  BODIES, CHARACTER, FORMATIONS, GLOBE, LATTICE, PRESETS, REALITY,
+  applyBody, applyPreset, change, getVersion, randomBody, reset, restore, settings, subscribe,
+  type BodyName, type Group, type NumberKey, type PresetName, type Row,
 } from "./world-settings";
 import "./panel.css";
 
 /**
  * The control panel, down the right side: the front end of a piece of
- * industrial software from the eighties. Position on top, always; under it five
- * pages, on the keys 1 to 5: the works (the filters), the lattice (every
- * control of the wavy shader), the globe, reality, and the system.
+ * industrial software from the eighties. Position on top, always; under it six
+ * pages, on the keys 1 to 6: the works (the filters), the lattice (every
+ * control of the wavy shader), the globe, the body, reality, and the system.
  *
  * H puts it away. On a phone it starts away, and a pad to move with takes its
  * place. Which rows there are is in world-settings.ts.
@@ -69,14 +69,21 @@ const AVAIL: { key: Availability; label: string }[] = [
 ];
 
 const FLAT_PAGES = ["Works", "System"] as const;
-const PAGES = ["Works", "Lattice", "Globe", "Reality", "System"] as const;
+const PAGES = ["Works", "Lattice", "Globe", "Body", "Reality", "System"] as const;
 type Page = (typeof PAGES)[number];
 const SPOTS: { key: Spot; label: string }[] = [
   { key: "home", label: "Home" }, { key: "top", label: "Top" }, { key: "inside", label: "Inside" }, { key: "below", label: "Below" },
 ];
 
+const SIDES: { key: Side; label: string }[] = [
+  { key: "back", label: "Back" }, { key: "side", label: "Side" }, { key: "front", label: "Front" }, { key: "face", label: "Face" },
+];
+
 /** Below this the panel covers the world instead of standing beside it. Also in panel.css. */
 const NARROW = 900;
+/** Below this the Body page takes only the bottom of the screen, this share of it, so you see what you change. Also in panel.css. */
+const PHONE = 600;
+const LOW = 0.5;
 /** Must match `--panel-w` in panel.css. */
 const WIDTH = 320;
 /** Frames between two readings of the instruments: numbers that change faster cannot be read. */
@@ -273,6 +280,7 @@ export default function Panel(p: Props) {
   const inWorld = view === "world";
   const pages = inWorld ? PAGES : FLAT_PAGES;
   const shownPage: Page = inWorld || page === "System" ? page : "Works";
+  const low = shownPage === "Body";
 
   const dials = useRef(new Map<string, HTMLInputElement>());
   const cells = useRef(new Map<string, HTMLElement>());
@@ -284,11 +292,14 @@ export default function Panel(p: Props) {
 
   // The world looks at the middle of what the panel leaves free.
   useEffect(() => {
-    const fit = () => world?.setInset(open && window.innerWidth >= NARROW ? WIDTH : 0);
+    const fit = () => world?.setInset(
+      open && window.innerWidth >= NARROW ? WIDTH : 0,
+      open && low && window.innerWidth < PHONE ? window.innerHeight * LOW : 0,
+    );
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, [world, open]);
+  }, [world, open, low]);
 
   // The instruments are written straight onto the page: React has no part in what changes every frame.
   useEffect(() => {
@@ -401,7 +412,7 @@ export default function Panel(p: Props) {
         <Scramble text="Panel" />
       </button>
 
-      <aside id="panel" className={`ctl ctl-panel${open ? "" : " is-away"}`} aria-label="Control panel" inert={inert || !open} onPointerEnter={over(true)} onPointerLeave={over(false)}>
+      <aside id="panel" className={`ctl ctl-panel${open ? "" : " is-away"}${low ? " is-low" : ""}`} aria-label="Control panel" inert={inert || !open} onPointerEnter={over(true)} onPointerLeave={over(false)}>
         <header className="ctl-title">
           <Link href="/" aria-label="Gallery home"><Scramble text="Frank" /></Link>
           <button type="button" aria-label="Hide the panel" onClick={() => { over(false)(); setOpen(false); }}><Scramble text="Hide" /></button>
@@ -501,6 +512,27 @@ export default function Panel(p: Props) {
             <>
               <Choice label="Formation" options={FORMATIONS} value={settings.formation} onPick={(formation) => change({ formation })} />
               <Groups groups={GLOBE} open={2} />
+            </>
+          )}
+
+          {shownPage === "Body" && (
+            <>
+              <label className="ctl-row ctl-preset">
+                <div className="ctl-key"><Scramble text="Character" /></div>
+                <select value={settings.body} onChange={(e) => applyBody(e.target.value as BodyName)}>
+                  {BODIES.map((name) => <option key={name}>{name}</option>)}
+                </select>
+              </label>
+              <div className="ctl-options ctl-even ctl-body">
+                <button type="button" className="ctl-btn" onClick={randomBody}><Scramble text="Random" /></button>
+                <button type="button" className="ctl-btn" onClick={() => applyBody(settings.body)}><Scramble text="Reset body" /></button>
+              </div>
+              <div className="ctl-options ctl-even ctl-body" role="group" aria-label="Look at the body from">
+                {SIDES.map((s) => (
+                  <button key={s.key} type="button" className="ctl-btn" onClick={() => world?.regard(s.key)}><Scramble text={s.label} /></button>
+                ))}
+              </div>
+              <Groups groups={CHARACTER} open={1} />
             </>
           )}
 
