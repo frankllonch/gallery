@@ -148,7 +148,7 @@ export type Settings = typeof presetLooks[PresetName] & typeof pointer & typeof 
 export const START = { x: 9.6, y: 16.57, z: 100, heading: 354.37, pitch: -2.75 };
 /** What START was chosen for; with any of it changed, Home frames the works afresh. */
 export const isAsStarted = () =>
-  (["formation", "globeX", "globeY", "globeZ", "radius", "workSize", "explode", "fov", "camera", "stature"] as const).every((k) => settings[k] === start[k]);
+  (["formation", "globeX", "globeY", "globeZ", "radius", "workSize", "explode"] as const).every((k) => settings[k] === start[k]);
 
 const defaults = (): Settings => ({ preset: FIRST, paused: false, ...presetLooks[FIRST], ...pointer, ...world });
 
@@ -256,13 +256,19 @@ const save = () => {
   }, 300);
 };
 
+/**
+ * How you stand and how far you had zoomed out are the visit's, not the world's:
+ * every visit opens the same way (frank).
+ */
+const PASSING = new Set<string>(["walk", "third", "camera"] satisfies (keyof Settings)[]);
+
 /** Bring back what was set last time; anything unknown or of the wrong type is left out. */
 export function restore() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE) ?? "null") as Record<string, unknown> | null;
     if (!saved) return;
     const now = settings as unknown as Record<string, unknown>;
-    for (const [k, v] of Object.entries(saved)) if (k in now && typeof now[k] === typeof v) now[k] = v;
+    for (const [k, v] of Object.entries(saved)) if (k in now && !PASSING.has(k) && typeof now[k] === typeof v) now[k] = v;
     if (!(settings.preset in presetLooks)) settings.preset = FIRST;
     if (!FORMATIONS.some((f) => f.key === settings.formation)) settings.formation = "globe";
     tell();

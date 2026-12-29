@@ -691,10 +691,12 @@ export class World {
     const tan = Math.tan((settings.fov * Math.PI) / 360);
     const w = (this.stage.clientWidth || 1) - this.inset, h = this.stage.clientHeight || 1;
     const back = Math.max(tall / (WORLD.fitH * tan), (wide * 1.06) / (WORLD.fitW * tan * (w / h))) + (this.layout.closed ? 0 : 1);
+    // The figure stands ahead of the camera: before the works, not among or behind them.
+    const room = settings.third ? this.arm + 12 : 0;
     if (name === "home" && isAsStarted()) {
       const deg = Math.PI / 180, yaw = near(START.heading * deg);
       // On a narrow screen, as much further back as it takes to see all the works.
-      const more = Math.max(0, back - (START.z - c[2]));
+      const more = Math.max(0, Math.max(back, room) - (START.z - c[2]));
       return [[START.x - Math.sin(yaw) * more, START.y, START.z + Math.cos(yaw) * more], yaw, START.pitch * deg];
     }
     if (name === "top") return [[c[0], c[1] + back * 1.15, c[2] + 0.01], 0, -1.55];
@@ -702,7 +704,7 @@ export class World {
     if (name === "below") return [[c[0], Math.max(settings.amp + 1.2, 1.2), c[2] + wide * 0.75], 0, 0.75];
     if (this.formation === "sea") return [[c[0], settings.amp + 7, c[2] + wide + 14], 0, -0.16];
     // A little below its middle, so the ground fills the lower half.
-    return [[c[0], Math.max(settings.amp + 1.5, c[1] - tall * 0.16), c[2] + back + (this.layout.closed ? wide * 0.3 : 0)], 0, 0.012];
+    return [[c[0], Math.max(settings.amp + 1.5, c[1] - tall * 0.16), c[2] + Math.max(back + (this.layout.closed ? wide * 0.3 : 0), room + (this.layout.closed ? wide : 0))], 0, 0.012];
   }
 
   go(name: Spot) {

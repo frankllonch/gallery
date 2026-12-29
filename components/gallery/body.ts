@@ -1,5 +1,5 @@
 /**
- * You, seen from outside: an all-black figure in one smooth piece, moved by
+ * You, seen from outside: a silver figure in one smooth piece, moved by
  * nothing but arithmetic. There are no recorded animations: every frame says
  * where the hips, hands and feet should be (running, in the air, sitting) and
  * the knees and elbows follow. The feet look for the ground themselves, so it
@@ -7,7 +7,7 @@
  * measured in distance, so they never slide.
  *
  * world.ts moves it; world-paint.ts draws the `bones`, melted into each other,
- * with an open lattice for a head.
+ * and the head and face.
  */
 
 import type { Vec } from "./world-paint";
@@ -34,7 +34,7 @@ export const BODY = {
 export interface Bone { a: Vec; b: Vec; ra: number; rb: number; side: Vec; flat: number; belly: number; melt: number }
 
 /** Its middle and its own directions, right, up and ahead. */
-export interface Head { at: Vec; r: Vec; u: Vec; f: Vec; clock: number }
+export interface Head { at: Vec; r: Vec; u: Vec; f: Vec }
 
 /** All there is to draw. `scale`: units to one of BODY's. */
 export interface Figure { bones: readonly Bone[]; head: Head; scale: number }
@@ -51,7 +51,7 @@ export interface Motion {
   grounded: boolean;
   sitting: boolean;
   stature: number;
-  /** The head's waves keep still (reduced motion). */
+  /** Nothing sways (reduced motion) (reduced motion). */
   calm: boolean;
   ground: (x: number, z: number) => number;
 }
@@ -96,7 +96,7 @@ export class Body {
 
   move(dt: number, m: Motion): Figure {
     const s = m.stature / BODY.height, v = m.speed / s;
-    this.clock += dt;
+    if (!m.calm) this.clock += dt;
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     this.speed += (v - this.speed) * ease(12);
     this.sit = clamp(this.sit + ((m.sitting ? 1 : -1.4) * dt) / BODY.sit, 0, 1);
@@ -174,24 +174,43 @@ export class Body {
       const toe = mix(up0 * mix(0.35, 0.9, run) * walk, 0.7, this.air) * up;
       const ahead = mixVec(low.f, add(low.r.map((q) => q * -k) as Vec, low.f, 0.5), sit);
       const tipOf = add(add(leg.end, unit(ahead), 0.17 * s * Math.cos(toe)), U, -0.17 * s * Math.sin(toe) - 0.025 * s * up);
-      bone(hip, leg.mid, 0.082, 0.054, low.r, 1, 0.012, 0.07);
-      bone(leg.mid, leg.end, 0.053, 0.034, low.r, 1, 0.014, 0.04);
-      bone(add(leg.end, unit(ahead), -0.03 * s), tipOf, 0.044, 0.032, low.r, 1, 0, 0.05);
+      // Muscles lie along the bones: the front of the thigh, the back of the calf.
+      const thigh = sub(leg.mid, hip), shin = sub(leg.end, leg.mid);
+      const square = (v: Vec, along: Vec) => { const d = unit(along); return unit(add(v, d, -dot(v, d))); };
+      const front = square(sit > 0.5 ? low.f : pole, thigh), calf = square(add([0, 0, 0], sit > 0.5 ? low.f : pole, -1), shin);
+      const on1 = (q: number, out: number, x = 0) => add(add(add(hip, thigh, q), front, out * s), low.r, x * k * s);
+      const on2 = (q: number, out: number, x = 0) => add(add(add(leg.mid, shin, q), calf, out * s), low.r, x * k * s);
+      bone(hip, leg.mid, 0.092, 0.056, low.r, 1, 0.006, 0.09);
+      bone(on1(0.16, 0.03, 0.022), on1(0.8, 0.02, 0.02), 0.056, 0.038, low.r, 1, 0.014, 0.05);
+      bone(on1(0.3, 0.026, -0.03), on1(0.88, 0.016, -0.022), 0.046, 0.036, low.r, 1, 0.01, 0.05);
+      bone(on1(0.985, 0.014), on1(1.03, 0.008), 0.044, 0.042, low.r, 1, 0, 0.055);
+      bone(leg.mid, leg.end, 0.05, 0.035, low.r, 1, 0.003, 0.06);
+      bone(on2(0.14, 0.022), on2(0.56, 0.012), 0.047, 0.026, low.r, 1, 0.013, 0.055);
+      const seat = add(low.f, low.u, 0.25);
+      bone(from(hips, low, k * 0.06, 0.0, -0.045), add(add(hip, thigh, 0.13), unit(seat), -0.04 * s), 0.08, 0.072, low.r, 1, 0, 0.05);
+      bone(add(leg.end, unit(ahead), -0.03 * s), tipOf, 0.041, 0.028, low.r, 1.15, 0, 0.07);
     }
 
     /* trunk */
     const waist = from(hips, low, 0, 0.08, 0), chest = from(waist, top, 0, 0.36 + breath, 0.01);
-    bone(from(hips, low, -0.05, 0, 0), from(hips, low, 0.05, 0, 0), 0.1, 0.1, low.f, 0.95, 0, 0.1);
-    bone(waist, chest, 0.112, 0.158, top.f, 0.7, 0, 0.12);
+    bone(from(hips, low, -0.05, 0, 0), from(hips, low, 0.05, 0, 0), 0.096, 0.096, low.f, 0.95, 0, 0.09);
+    bone(waist, chest, 0.112, 0.164, top.f, 0.68, 0, 0.13);
+    for (const k of [-1, 1]) {
+      const at = (o: Vec, x: number, y: number, z: number) => from(o, top, k * x, y, z);
+      bone(at(chest, 0.062, -0.014, 0.076), at(chest, 0.142, 0.03, 0.05), 0.069, 0.05, top.f, 0.78, 0, 0.024); // chest
+      bone(at(chest, 0.128, 0.0, -0.03), at(waist, 0.07, 0.08, -0.02), 0.068, 0.036, top.f, 0.8, 0.008, 0.06); // back, down the side
+      bone(at(chest, 0.05, 0.02, -0.075), at(waist, 0.034, -0.02, -0.06), 0.046, 0.036, top.f, 0.7, 0, 0.04); // either side of the spine
+      bone(at(chest, 0.022, 0.16, -0.022), at(chest, 0.17, 0.075, -0.012), 0.04, 0.046, top.f, 1, 0, 0.09); // neck to shoulder
+      bone(at(waist, 0.034, -0.03, 0.062), at(waist, 0.038, 0.21, 0.092), 0.037, 0.038, top.f, 0.66, 0.002, 0.022); // belly
+    }
     // The head stays level while the rest leans, looking where it goes.
     const neck = from(chest, top, 0, 0.13, 0), look = tip(this.lean * 0.35, this.bank * 0.5, 0);
     const head = from(neck, look, 0, 0.17, 0.025);
-    bone(chest, from(neck, top, 0, 0.04, 0), 0.07, 0.048, top.f, 1, 0, 0.08);
+    bone(from(chest, top, 0, 0.05, -0.005), from(head, look, 0, -0.045, -0.022), 0.066, 0.054, top.f, 1, 0, 0.09);
 
     /* arms */
     [-1, 1].forEach((k, i) => {
-      const shoulder = from(chest, top, k * 0.185, 0.055 + breath, 0);
-      bone(from(chest, top, k * 0.06, 0.04, 0), shoulder, 0.08, 0.064, top.f, 0.9, 0, 0.09);
+      const shoulder = from(chest, top, k * 0.205, 0.05 + breath, -0.005);
       // Against the leg on the same side; the elbows close as it speeds up.
       const c = -Math.cos(th + (k > 0 ? Math.PI : 0));
       const a = c * mix(0.35, mix(0.75, 1.05, sprint), run) * walk - 0.12 * run + 0.03;
@@ -208,11 +227,18 @@ export class Body {
       const pole = mixVec(back, add(top.r.map((q) => q * k) as Vec, top.f, -0.5), Math.max(sit, this.air));
       const arm = reach(shoulder, hand, BODY.upper * s, BODY.fore * s, pole);
       const on = add(arm.end, unit(sub(arm.end, arm.mid)), 0.07 * s);
-      bone(shoulder, arm.mid, 0.058, 0.038, top.r, 1, 0.008, 0.045);
-      bone(arm.mid, arm.end, 0.038, 0.026, top.r, 1, 0.007, 0.03);
-      bone(arm.end, on, 0.033, 0.026, top.r, 0.8, 0, 0.035);
+      const upper = sub(arm.mid, shoulder), fore = sub(arm.end, arm.mid);
+      const inner = unit(add(sub(mixVec(shoulder, arm.end, 0.5), arm.mid), top.f, 0.02 * s));
+      const along = (o: Vec, l: Vec, q: number, out: number) => add(add(o, l, q), inner, out * s);
+      bone(shoulder, arm.mid, 0.054, 0.038, top.r, 1, 0, 0.06);
+      bone(along(shoulder, upper, -0.02, 0), along(shoulder, upper, 0.36, 0), 0.073, 0.042, top.f, 1, 0.006, 0.055);
+      bone(along(shoulder, upper, 0.36, 0.014), along(shoulder, upper, 0.82, 0.01), 0.04, 0.034, top.r, 1, 0.011, 0.036);
+      bone(along(shoulder, upper, 0.3, -0.016), along(shoulder, upper, 0.75, -0.012), 0.041, 0.032, top.r, 1, 0.008, 0.036);
+      bone(arm.mid, arm.end, 0.043, 0.026, top.r, 1, 0.011, 0.055);
+      bone(arm.end, on, 0.032, 0.026, top.r, 0.62, 0.005, 0.045);
+      bone(add(arm.end, unit(fore), 0.02 * s), add(add(on, unit(fore), -0.005 * s), top.f, 0.032 * s), 0.014, 0.012, top.r, 1, 0, 0.025);
     });
 
-    return { bones, scale: s, head: { at: head, ...look, clock: m.calm ? 5.2 : t } };
+    return { bones, scale: s, head: { at: head, ...look } };
   }
 }
