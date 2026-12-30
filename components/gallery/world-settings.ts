@@ -130,8 +130,18 @@ const character = {
 };
 export type Character = typeof character;
 
-/** Whole characters, each what it changes from the first. */
+/** Whole characters, each what it changes from `character`, which is Silver. */
 const bodies = {
+  // frank's own, from the panel (Dec 30): how the world opens.
+  Pink: {
+    waist: 1.24, hips: 1.01, legThick: 1.08,
+    head: 2.57, headLong: 1.24, eyes: 2.2, nose: 0, lips: 0, smile: 0.4, jaw: 0, chin: 0, eyeInk: "#000000",
+    butt: 1.44, buttOut: -1, buttLift: -0.34, buttSplit: 0.63, wobble: 2.32,
+    skin: "#ffbdbd", shine: 0.07, contrast: 0.73, lamps: 0, tinge: 0.06, outline: 0, rainbow: 0.42,
+    liquid: 0.71, liquidSize: 0.99, liquidSpeed: 1.39,
+    run: 1, sprint: 2.69, stride: 1.72, knees: 2.16, arms: 2.18, elbows: 1.08, lean: 0, twist: 1.46, bounce: 2.35,
+    jump: 7.6, curl: 0.37,
+  },
   Silver: {},
   Gold: { skin: "#ffc637", tinge: 0.06, contrast: 1.15 },
   "Black oil": { skin: "#3a3a48", liquid: 0.6, liquidSize: 1.4, rainbow: 0.3, melt: 1.4, lamps: 1.8, contrast: 1.2, tinge: 0.05 },
@@ -148,6 +158,7 @@ const bodies = {
 } satisfies Record<string, Partial<Character>>;
 export type BodyName = keyof typeof bodies;
 export const BODIES = Object.keys(bodies) as BodyName[];
+const FIRST_BODY: BodyName = "Pink";
 
 /* --------------------------------------------------------------- world */
 
@@ -171,8 +182,8 @@ const world = {
   /** Seen from behind, as a figure; otherwise through its eyes. */
   third: true,
   /** How far behind, and how tall it is. */
-  camera: 6.4,
-  stature: 13.7,
+  camera: 8.985,
+  stature: 9.5,
   walk: true,
   solid: true,
   travel: 17,
@@ -193,14 +204,14 @@ export type Settings = typeof presetLooks[PresetName] & typeof pointer & typeof 
 
 /**
  * Where the world opens: the camera, degrees, as the `view` of Copy settings
- * gives it. The direction frank sent, 45 further back, to take in the whole wall.
+ * gives it. Exactly as frank sent it (Dec 30).
  */
-export const START = { x: 9.6, y: 16.57, z: 100, heading: 354.37, pitch: -2.75 };
+export const START = { x: 1.28, y: 15.46, z: -100.77, heading: 183.79, pitch: -7.62 };
 /** What START was chosen for; with any of it changed, Home frames the works afresh. */
 export const isAsStarted = () =>
   (["formation", "globeX", "globeY", "globeZ", "radius", "workSize", "explode"] as const).every((k) => settings[k] === start[k]);
 
-const defaults = (): Settings => ({ preset: FIRST, body: "Silver", paused: false, ...character, ...presetLooks[FIRST], ...pointer, ...world });
+const defaults = (): Settings => ({ preset: FIRST, body: FIRST_BODY, paused: false, ...character, ...bodies[FIRST_BODY], ...presetLooks[FIRST], ...pointer, ...world });
 
 export type NumberKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
 export type SwitchKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
@@ -356,7 +367,7 @@ export function restore() {
     const now = settings as unknown as Record<string, unknown>;
     for (const [k, v] of Object.entries(saved)) if (k in now && !PASSING.has(k) && typeof now[k] === typeof v) now[k] = v;
     if (!(settings.preset in presetLooks)) settings.preset = FIRST;
-    if (!(settings.body in bodies)) settings.body = "Silver";
+    if (!(settings.body in bodies)) settings.body = FIRST_BODY;
     if (!FORMATIONS.some((f) => f.key === settings.formation)) settings.formation = "globe";
     tell();
   } catch { /* nothing usable */ }

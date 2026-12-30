@@ -700,7 +700,7 @@ export class World {
     if (name === "home" && isAsStarted()) {
       const deg = Math.PI / 180, yaw = near(START.heading * deg);
       // On a narrow screen, as much further back as it takes to see all the works.
-      const more = Math.max(0, Math.max(back, room) - (START.z - c[2]));
+      const more = Math.max(0, Math.max(back, room) - ((c[0] - START.x) * Math.sin(yaw) - (c[2] - START.z) * Math.cos(yaw)));
       return [[START.x - Math.sin(yaw) * more, START.y, START.z + Math.cos(yaw) * more], yaw, START.pitch * deg];
     }
     if (name === "top") return [[c[0], c[1] + back * 1.15, c[2] + 0.01], 0, -1.55];
