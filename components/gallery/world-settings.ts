@@ -104,10 +104,12 @@ const pointer = {
 /** You in the third person: 1 is as designed, for whatever has no unit. Read by body.ts, world-paint.ts and world.ts. */
 const character = {
   /* build */
-  build: 1, muscle: 1, melt: 1, shoulders: 1, chest: 1, belly: 0, waist: 1, hips: 1, torso: 1, neck: 1,
+  build: 1, muscle: 0.7, melt: 1.15, shoulders: 0.9, chest: 1, belly: 0, waist: 1, hips: 1, torso: 1, neck: 1,
   armLength: 1, armThick: 1, hand: 1, legLength: 1, legThick: 1, foot: 1,
   /* head and face */
-  head: 1, headLong: 1, brow: 1, eyes: 1, nose: 1, ears: 1, lips: 1, chin: 1,
+  head: 1.38, headLong: 1, brow: 0.4, eyes: 1, nose: 1, cheeks: 1, lips: 1, smile: 1, jaw: 1, chin: 1, eyeInk: "#07080d",
+  /* its bottom, in two halves: how big, how far out, how high, how far apart, how much it wobbles */
+  butt: 1, buttOut: 1, buttLift: 0, buttSplit: 1, wobble: 1,
   /* metal */
   skin: "#f3f9ff",
   /** Mirror (1) or matt (0); how hard its darks and lights are; the lamps; how much of the lattice's colour it takes on. */
@@ -118,6 +120,8 @@ const character = {
   stride: 1, knees: 1, arms: 1, elbows: 1, lean: 1, twist: 1, bounce: 1,
   /* how it jumps and flies */
   jump: 8, steer: 1.2, landing: 1, breath: 1,
+  /** How far its fingers are closed. */
+  curl: 1,
   /** Sits down cross-legged to fly; otherwise it flies stretched out. */
   yogi: true,
   lift: 9, drift: 2.6,
@@ -132,15 +136,15 @@ const bodies = {
   Gold: { skin: "#ffc637", tinge: 0.06, contrast: 1.15 },
   "Black oil": { skin: "#3a3a48", liquid: 0.6, liquidSize: 1.4, rainbow: 0.3, melt: 1.4, lamps: 1.8, contrast: 1.2, tinge: 0.05 },
   Giant: {
-    build: 1.1, muscle: 2.1, shoulders: 1.3, chest: 1.28, armThick: 1.3, hand: 1.35, legThick: 1.1, head: 0.85, neck: 0.7, chin: 1.5, brow: 1.5,
+    build: 1.1, muscle: 2.1, shoulders: 1.3, chest: 1.28, armThick: 1.3, hand: 1.35, legThick: 1.1, head: 1.05, neck: 0.8, chin: 2, jaw: 2.5, brow: 2, eyes: 0.8, smile: -0.6, butt: 1.35, wobble: 1.5,
     legs: 3, pivot: 5, bounce: 1.5, landing: 1.8, arms: 1.2,
   },
   Toy: {
-    head: 2.1, eyes: 1.6, nose: 0.6, legLength: 0.6, armLength: 0.75, hand: 1.5, foot: 1.5, belly: 0.5, muscle: 0.3, build: 1.05, skin: "#ff8fd0", shine: 0.6,
+    head: 2.3, eyes: 1.15, cheeks: 1.3, smile: 1.5, butt: 1.3, wobble: 2, legLength: 0.6, armLength: 0.75, hand: 1.5, foot: 1.5, belly: 0.5, muscle: 0.3, build: 1.05, skin: "#ff8fd0", shine: 0.6,
     bounce: 2.4, knees: 1.5, arms: 1.5, legs: 8, pivot: 14, jump: 11,
   },
-  Stick: { build: 0.5, muscle: 0.4, armLength: 1.35, legLength: 1.35, neck: 1.8, head: 0.95, hand: 1.6, foot: 1.5, twist: 1.6, stride: 1.15 },
-  Melting: { melt: 2.2, liquid: 1.1, liquidSize: 1.7, liquidSpeed: 0.8, tinge: 0.25, brow: 0.4, lean: 0.5, elbows: 0.4, knees: 0.6 },
+  Stick: { build: 0.5, muscle: 0.4, armLength: 1.35, legLength: 1.35, neck: 1.8, head: 1.3, hand: 1.5, foot: 1.4, butt: 0.7, twist: 1.6, stride: 1.15 },
+  Melting: { melt: 2.2, liquid: 1.1, liquidSize: 1.7, liquidSpeed: 0.8, tinge: 0.25, smile: -1, lean: 0.5, elbows: 0.4, knees: 0.6 },
 } satisfies Record<string, Partial<Character>>;
 export type BodyName = keyof typeof bodies;
 export const BODIES = Object.keys(bodies) as BodyName[];
@@ -200,7 +204,7 @@ const defaults = (): Settings => ({ preset: FIRST, body: "Silver", paused: false
 
 export type NumberKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
 export type SwitchKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
-export type ColorKey = "colorHigh" | "colorMid" | "colorLow" | "fogColor" | "skin";
+export type ColorKey = "colorHigh" | "colorMid" | "colorLow" | "fogColor" | "skin" | "eyeInk";
 
 /* ------------------------------------------------------- the panel's rows */
 
@@ -269,7 +273,7 @@ export const GLOBE: Group[] = [
   ] },
 ];
 
-/** The Body page. The first three groups are what Random plays with. */
+/** The Body page. The first four groups are what Random plays with. */
 export const CHARACTER: Group[] = [
   { title: "Build", rows: [
     n("stature", 0.4, 30, 0.1, "Size"), n("build", 0.3, 2.2, 0.01, "Weight"), n("muscle", 0, 3, 0.01, "Muscle"), n("melt", 0.1, 4, 0.01, "Melt together"),
@@ -278,10 +282,15 @@ export const CHARACTER: Group[] = [
     n("armLength", 0.4, 2.2, 0.01, "Arm length"), n("armThick", 0.4, 2.5, 0.01, "Arm thickness"), n("hand", 0.4, 3.5, 0.01, "Hands"),
     n("legLength", 0.4, 2.2, 0.01, "Leg length"), n("legThick", 0.4, 2.2, 0.01, "Leg thickness"), n("foot", 0.4, 3.5, 0.01, "Feet"),
   ] },
+  { title: "Butt", rows: [
+    n("butt", 0.3, 2.5, 0.01, "Butt size"), n("buttOut", -1, 4, 0.01, "Sticks out"), n("buttLift", -1, 1.5, 0.01, "Lift"),
+    n("buttSplit", 0, 3, 0.01, "Apart"), n("wobble", 0, 4, 0.01, "Wobble"),
+  ] },
   { title: "Head and face", rows: [
     n("head", 0.4, 4, 0.01, "Head size"), n("headLong", 0.6, 2, 0.01, "Head height"),
     n("brow", 0, 3, 0.01, "Brow"), n("eyes", 0, 2.2, 0.01, "Eyes"), n("nose", 0, 5, 0.01, "Nose"),
-    n("ears", 0, 5, 0.01, "Ears"), n("lips", 0, 3, 0.01, "Lips"), n("chin", 0, 3, 0.01, "Chin"),
+    n("cheeks", 0, 3, 0.01, "Cheeks"), n("lips", 0, 3, 0.01, "Lips"), n("smile", -2, 3, 0.01, "Smile"), n("jaw", 0, 4, 0.01, "Jawline"), n("chin", 0, 4, 0.01, "Chin"),
+    col("eyeInk", "Eye colour"),
   ] },
   { title: "Metal", rows: [
     col("skin", "Colour"), n("shine", 0, 1, 0.01, "Mirror"), n("contrast", 0, 2, 0.01, "Contrast"), n("lamps", 0, 3, 0.01, "Highlights"),
@@ -291,7 +300,7 @@ export const CHARACTER: Group[] = [
   { title: "Running", rows: [
     n("run", 0.05, 2, 0.01, "Run speed"), n("sprint", 0.1, 4, 0.01, "Sprint speed"), n("legs", 0.5, 15, 0.1, "Acceleration"), n("pivot", 1, 25, 0.1, "Turning"),
     n("stride", 0.4, 2, 0.01, "Stride length"), n("knees", 0, 2.5, 0.01, "Knee lift"), n("arms", 0, 2.5, 0.01, "Arm swing"), n("elbows", 0, 1.8, 0.01, "Elbow bend"),
-    n("lean", -2, 4, 0.01, "Lean"), n("twist", 0, 4, 0.01, "Body twist"), n("bounce", 0, 5, 0.01, "Bounce"),
+    n("lean", -2, 4, 0.01, "Lean"), n("twist", 0, 4, 0.01, "Body twist"), n("bounce", 0, 5, 0.01, "Bounce"), n("curl", 0, 1.4, 0.01, "Finger curl"),
   ] },
   { title: "Jumping and flying", rows: [
     n("jump", 1, 40, 0.1, "Jump power"), n("steer", 0, 8, 0.1, "Steering in the air"), n("landing", 0, 2.5, 0.01, "Landing crouch"),
@@ -365,7 +374,7 @@ export const applyBody = (body: BodyName) => change({ body, ...character, ...bod
 /** Somebody nobody has seen: build, face and metal part of the way from as designed to anything at all. */
 export function randomBody() {
   const patch: Record<string, unknown> = {};
-  for (const r of CHARACTER.slice(0, 3).flatMap((g) => g.rows)) {
+  for (const r of CHARACTER.slice(0, 4).flatMap((g) => g.rows)) {
     if (r.key === "stature") continue;
     if (r.kind === "slider") {
       const from = character[r.key as keyof Character] as number, to = r.min + Math.random() * (r.max - r.min);
